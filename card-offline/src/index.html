@@ -19,9 +19,14 @@
   .tabs button[aria-selected="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .side{display:grid;gap:8px}
-  .slots{display:grid;grid-template-columns:repeat(3,minmax(0,130px));gap:10px}
+  .slots{display:grid;grid-template-columns:repeat(4,minmax(0,120px));gap:8px}
   .slot{position:relative;width:100%;aspect-ratio:63/88;border:1.5px dashed #3a4256;border-radius:10px;display:grid;place-items:center;color:var(--mute);font-size:13px;cursor:pointer;overflow:hidden;background:var(--bg)}
   .slot:hover{border-color:var(--acc);color:var(--fg)}
+  .slot>span:not(.busy){display:grid;gap:2px;text-align:center;padding:4px}
+  .slot small{font-size:11px;opacity:.75}
+  .slot.vid:not(.filled){border-color:#4b5bd6}
+  .slot .busy{padding:6px;text-align:center}
+  .slot span.fix{display:block;text-align:center;border-radius:6px}
   .slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   .slot.filled{border-style:solid;border-color:var(--line)}
   .slot.bad{border-color:var(--warn);border-width:2px}

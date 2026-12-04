@@ -541,11 +541,37 @@ export function shineMap(main,angled){
 // ---------- view set: the card's real look from each photo's angle ----------
 // Which way the camera looked from, read off the perspective: the edge nearer the camera looks longer.
 // Returns roughly sin(tilt) toward the camera side: x < 0 = shot from the left, y > 0 = from the top.
-export function viewDir(c){
+export function viewDir(c, w, h){
   const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
-  const t=d(c[0],c[1]), r=d(c[1],c[2]), b=d(c[2],c[3]), l=d(c[3],c[0]);
-  const ax=(r-l)/(r+l), ay=(t-b)/(t+b), k=3, cl=v=>Math.max(-0.8,Math.min(0.8,v*k));
-  return [cl(ax), cl(ay)];
+  if(!w){   // no photo size: rough guess from which edge looks longer
+    const t=d(c[0],c[1]), r=d(c[1],c[2]), b=d(c[2],c[3]), l=d(c[3],c[0]), k=3, cl=v=>Math.max(-0.8,Math.min(0.8,v*k));
+    return [cl((r-l)/(r+l)), cl((t-b)/(t+b))];
+  }
+  // homography from the card (x right, y up, 63 x 88) to the photo, then the camera position seen from the card,
+  // assuming a typical phone lens (focal length about 0.8 x the long side)
+  const cw=63, ch=88, P=[[-cw/2,ch/2],[cw/2,ch/2],[cw/2,-ch/2],[-cw/2,-ch/2]];
+  const A=[], B=[];
+  for(let i=0;i<4;i++){ const [X,Y]=P[i], [x,y]=c[i];
+    A.push([X,Y,1,0,0,0,-x*X,-x*Y]); B.push(x); A.push([0,0,0,X,Y,1,-y*X,-y*Y]); B.push(y); }
+  const Hv=solve(A,B); if(!Hv) return [0,0];
+  const H=[[Hv[0],Hv[1],Hv[2]],[Hv[3],Hv[4],Hv[5]],[Hv[6],Hv[7],1]];
+  const f=0.8*Math.max(w,h), cx=w/2, cy=h/2;
+  const col=k=>[(H[0][k]-cx*H[2][k])/f,(H[1][k]-cy*H[2][k])/f,H[2][k]];       // K^-1 * column k
+  let r1=col(0), r2=col(1), t=col(2);
+  const n1=Math.hypot(...r1), n2=Math.hypot(...r2), lam=2/(n1+n2)*(t[2]<0?-1:1);
+  r1=r1.map(v=>v*lam); r2=r2.map(v=>v*lam); t=t.map(v=>v*lam);
+  const r3=[r1[1]*r2[2]-r1[2]*r2[1], r1[2]*r2[0]-r1[0]*r2[2], r1[0]*r2[1]-r1[1]*r2[0]];
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], C=[-dot(r1,t),-dot(r2,t),-dot(r3,t)], n=Math.hypot(...C)||1;
+  const cl=v=>Math.max(-0.9,Math.min(0.9,v));
+  return [cl(C[0]/n), cl(C[1]/n)];
+}
+function solve(A,b){        // small dense linear system, Gaussian elimination with pivoting
+  const n=b.length, M=A.map((r,i)=>[...r,b[i]]);
+  for(let i=0;i<n;i++){ let p=i; for(let k=i+1;k<n;k++) if(Math.abs(M[k][i])>Math.abs(M[p][i])) p=k;
+    if(Math.abs(M[p][i])<1e-12) return null; [M[i],M[p]]=[M[p],M[i]];
+    for(let k=i+1;k<n;k++){ const f=M[k][i]/M[i][i]; for(let j=i;j<=n;j++) M[k][j]-=f*M[i][j]; } }
+  const x=new Array(n); for(let i=n-1;i>=0;i--){ let s=M[i][n]; for(let j=i+1;j<n;j++) s-=M[i][j]*x[j]; x[i]=s/M[i][i]; }
+  return x;
 }
 // main + angled straightened shots (AW x AH canvases) -> one atlas image, exposure matched to the main shot,
 // plus each shot's view direction. The viewer blends them by the angle the card is seen from.
@@ -556,14 +582,23 @@ export function alignTo(main, shot){
   const L=c=>{ const d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data, o=new Float32Array(AW*AH);
     for(let i=0;i<o.length;i++) o[i]=d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114; return o; };
   const A=L(main), B=L(shot), BS=48, S=8, gx=Math.ceil(AW/BS), gy=Math.ceil(AH/BS);
+  // whole-card shift first, at quarter size (catches offsets of up to ~45 px), then each block around it
+  const q=4, qw=Math.floor(AW/q), qh=Math.floor(AH/q), sm=X=>{ const o=new Float32Array(qw*qh);
+    for(let y=0;y<qh;y++) for(let x=0;x<qw;x++){ let t=0; for(let j=0;j<q;j++) for(let i=0;i<q;i++) t+=X[(y*q+j)*AW+x*q+i]; o[y*qw+x]=t/16; } return o; };
+  const qa=sm(A), qb=sm(B); let G=[0,0], gbest=-2; const R=11;
+  for(let dy=-R;dy<=R;dy++) for(let dx=-R;dx<=R;dx++){
+    let ma=0,mb=0,n=0; for(let y=R;y<qh-R;y++) for(let x=R;x<qw-R;x++){ ma+=qa[y*qw+x]; mb+=qb[(y+dy)*qw+x+dx]; n++; } ma/=n; mb/=n;
+    let sab=0,saa=0,sbb=0; for(let y=R;y<qh-R;y++) for(let x=R;x<qw-R;x++){ const a=qa[y*qw+x]-ma, b=qb[(y+dy)*qw+x+dx]-mb; sab+=a*b; saa+=a*a; sbb+=b*b; }
+    const r=sab/Math.sqrt(saa*sbb+1e-6); if(r>gbest){ gbest=r; G=[dx*q,dy*q]; } }
   const fx=new Float32Array(gx*gy), fy=new Float32Array(gx*gy), conf=new Float32Array(gx*gy);
   for(let by=0;by<gy;by++) for(let bx=0;bx<gx;bx++){
-    const x0=Math.max(S,bx*BS), y0=Math.max(S,by*BS), x1=Math.min(AW-S,bx*BS+BS), y1=Math.min(AH-S,by*BS+BS);
+    const x0=Math.max(S-G[0],S,bx*BS), y0=Math.max(S-G[1],S,by*BS), x1=Math.min(AW-S-G[0],AW-S,bx*BS+BS), y1=Math.min(AH-S-G[1],AH-S,by*BS+BS);
+    if(x1-x0<12||y1-y0<12) continue;
     let ma=0,n=0; for(let y=y0;y<y1;y+=2) for(let x=x0;x<x1;x+=2){ ma+=A[y*AW+x]; n++; } ma/=n;
     let va=0; for(let y=y0;y<y1;y+=2) for(let x=x0;x<x1;x+=2){ const v=A[y*AW+x]-ma; va+=v*v; }
     if(va/n<30) continue;                                        // flat block: nothing to line up
     let best=-2, bdx=0, bdy=0, second=-2;
-    for(let dy=-S;dy<=S;dy++) for(let dx=-S;dx<=S;dx++){
+    for(let dy=G[1]-S;dy<=G[1]+S;dy++) for(let dx=G[0]-S;dx<=G[0]+S;dx++){
       let mb=0; for(let y=y0;y<y1;y+=2) for(let x=x0;x<x1;x+=2) mb+=B[(y+dy)*AW+x+dx]; mb/=n;
       let sab=0,sbb=0; for(let y=y0;y<y1;y+=2) for(let x=x0;x<x1;x+=2){ const a=A[y*AW+x]-ma, b=B[(y+dy)*AW+x+dx]-mb; sab+=a*b; sbb+=b*b; }
       const r=sab/Math.sqrt(va*sbb+1e-6);
@@ -577,7 +612,7 @@ export function alignTo(main, shot){
   for(let by=0;by<gy;by++) for(let bx=0;bx<gx;bx++){ let wx=0,wy=0,ws=0;
     for(let j=-2;j<=2;j++) for(let i=-2;i<=2;i++){ const X=bx+i, Y=by+j; if(X<0||Y<0||X>=gx||Y>=gy) continue;
       const w=conf[Y*gx+X]*Math.exp(-(i*i+j*j)/2); wx+=w*fx[Y*gx+X]; wy+=w*fy[Y*gx+X]; ws+=w; }
-    sx[by*gx+bx]=ws>0?wx/ws:0; sy[by*gx+bx]=ws>0?wy/ws:0; }
+    sx[by*gx+bx]=ws>0?wx/ws:G[0]; sy[by*gx+bx]=ws>0?wy/ws:G[1]; }
   const sd=shot.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
   const out=document.createElement('canvas'); out.width=AW; out.height=AH;
   const oc=out.getContext('2d'), img=oc.createImageData(AW,AH), od=img.data;
@@ -593,21 +628,98 @@ export function alignTo(main, shot){
   }
   oc.putImageData(img,0,0); return out;
 }
-export function viewSet(main, others){
-  others=others.map(o=>({...o, can:alignTo(main,o.can)}));
-  const shots=[{can:main,dir:[0,0]},...others], n=shots.length, cols=Math.min(n,4), rows=Math.ceil(n/cols);
+// shots: [{can (AW x AH straightened), dir}] in atlas order; ref: index of the shot the sharp main picture
+// matches best in look (the main photo itself, or the straightest video frame). Every shot is lined up
+// with the main picture and exposure-matched to the ref shot. The viewer adds (blend - ref) to the main picture.
+// soft: keep only broad glare (blur every shot), for shots that can't line up exactly with the picture
+const soften=c=>{ const t=document.createElement('canvas'); t.width=Math.round(AW/10); t.height=Math.round(AH/10);
+  t.getContext('2d').drawImage(c,0,0,t.width,t.height); const o=document.createElement('canvas'); o.width=AW; o.height=AH;
+  const g=o.getContext('2d'); g.imageSmoothingQuality='high'; g.drawImage(t,0,0,AW,AH); return o; };
+export function viewSet(main, shots, ref=0, soft=false){
+  shots=shots.slice(0,16).map(o=>({...o, can:o.aligned||o.can===main?o.can:alignTo(main,o.can)}));
+  if(soft) shots=shots.map(o=>({...o, can:soften(o.can)}));
+  const n=shots.length, cells=n+1, cols=Math.min(cells,4), rows=Math.ceil(cells/cols);
   const atlas=document.createElement('canvas'); atlas.width=AW*cols; atlas.height=AH*rows;
   const ctx=atlas.getContext('2d');
-  const md=main.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
-  shots.forEach((s,i)=>{
+  const md=shots[ref].can.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
+  const imgs=shots.map((s,i)=>{
     const img=s.can.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH), d=img.data;
-    if(i){   // phones change exposure between shots: match each colour to the main shot, ignoring glare
+    if(i!==ref){   // phones change exposure between shots: match each colour to the ref shot, ignoring glare
       for(let ch=0;ch<3;ch++){ const rs=[];
         for(let p=0;p<d.length;p+=4*7){ const a=md[p+ch], v=d[p+ch]; if(a>20&&a<230&&v>20&&v<230) rs.push(a/v); }
         const k=Math.min(1.6,Math.max(0.6,quantile(rs,0.5)||1));
         for(let p=ch;p<d.length;p+=4) d[p]=Math.min(255,d[p]*k); }
     }
-    ctx.putImageData(img,(i%cols)*AW,Math.floor(i/cols)*AH);
+    ctx.putImageData(img,(i%cols)*AW,Math.floor(i/cols)*AH); return d;
   });
-  return { canvas:atlas, dirs:shots.map(s=>s.dir), cols, rows };
+  // the card without glare: per pixel, a low value over all angles (glare only ever adds light).
+  // The viewer adds (this angle - glare-free) to the main picture, so it gains glare and foil colour, never loses detail.
+  const base=new ImageData(AW,AH), bd=base.data, v=new Float32Array(n), q=Math.min(n-1,Math.floor(n*0.3));
+  for(let p=0;p<bd.length;p+=4){ for(let ch=0;ch<3;ch++){ for(let i=0;i<n;i++) v[i]=imgs[i][p+ch]; v.sort(); bd[p+ch]=v[q]; } bd[p+3]=255; }
+  ctx.putImageData(base,(n%cols)*AW,Math.floor(n/cols)*AH);
+  return { canvas:atlas, dirs:shots.map(s=>s.dir), cols, rows, ref:n };
+}
+
+// ---------- video: many angles from one clip ----------
+// Sharpness of a straightened shot (motion blur in video frames lowers it).
+export function sharpness(can){
+  const d=can.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data; let s=0,n=0;
+  for(let y=2;y<AH-2;y+=2) for(let x=2;x<AW-2;x+=2){ const i=(y*AW+x)*4;
+    const v=4*d[i+1]-d[i+1-4]-d[i+1+4]-d[i+1-AW*4]-d[i+1+AW*4]; s+=v*v; n++; }
+  return s/n;
+}
+export function rot180(can){
+  const o=document.createElement('canvas'); o.width=can.width; o.height=can.height;
+  const c=o.getContext('2d'); c.translate(can.width,can.height); c.rotate(Math.PI); c.drawImage(can,0,0); return o;
+}
+// is shot b upside down compared with a? (both straightened, portrait)
+export function upsideDown(a,b){
+  // compare edges, not brightness: glare and foil colours change brightness a lot between angles
+  const W=48,H=67, g=c=>{ const t=document.createElement('canvas'); t.width=W; t.height=H; t.getContext('2d').drawImage(c,0,0,W,H);
+    const d=t.getContext('2d').getImageData(0,0,W,H).data, L=new Float32Array(W*H); for(let i=0;i<L.length;i++) L[i]=d[i*4]+d[i*4+1]+d[i*4+2];
+    const o=new Float32Array(W*H);
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++){ let s=0,n=0; for(let j=-3;j<=3;j++) for(let i=-3;i<=3;i++){ const X=x+i,Y=y+j; if(X>=0&&Y>=0&&X<W&&Y<H){ s+=L[Y*W+X]; n++; } }
+      o[y*W+x]=Math.abs(L[y*W+x]-s/n); }
+    return o; };
+  const A=g(a), B=g(b), corr=(X,Y)=>{ const n=X.length; let mx=0,my=0; for(let i=0;i<n;i++){ mx+=X[i]; my+=Y[i]; } mx/=n; my/=n;
+    let sxy=0,sxx=0,syy=0; for(let i=0;i<n;i++){ const x=X[i]-mx,y=Y[i]-my; sxy+=x*y; sxx+=x*x; syy+=y*y; } return sxy/Math.sqrt(sxx*syy+1e-6); };
+  return corr(A,B.slice().reverse()) > corr(A,B);
+}
+// Read a video: take n frames spread over the clip, find and straighten the card in each.
+// Returns [{can, corners, dir, skew, sharp, knownBack}] for the frames where the card was found.
+export async function videoShots(file, n=28, onProgress){
+  const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto';
+  const url=URL.createObjectURL(file); v.src=url;
+  try{
+    await new Promise((res,rej)=>{ v.onloadeddata=res; v.onerror=()=>rej(new Error("This browser can't play that video. Try an MP4 from your phone's camera, or use photos.")); });
+    const dur=isFinite(v.duration)&&v.duration>0?v.duration:0; if(!dur) throw new Error('That video has no length.');
+    const fc=document.createElement('canvas'); fc.width=v.videoWidth; fc.height=v.videoHeight;
+    const fctx=fc.getContext('2d',{willReadFrequently:true}), out=[];
+    for(let i=0;i<n;i++){
+      v.currentTime=Math.min(dur-0.05, dur*(i+0.5)/n);
+      await new Promise(res=>{ const done=()=>{ v.removeEventListener('seeked',done); res(); }; v.addEventListener('seeked',done); setTimeout(done,3000); });
+      fctx.drawImage(v,0,0);
+      const r=findCard(fc);
+      if(r.corners&&r.sure){ const can=warp(fc,r.corners,AW,AH), sk=skewOf(r.corners);
+        const shot={ can, corners:r.corners, dir:viewDir(r.corners,fc.width,fc.height), skew:sk, sharp:sharpness(can), knownBack:!!r.knownBack };
+        // the straightest sharp frame, kept at full size, is the picture when there is no photo
+        if(!out.best||sk+0.02<out.best.skew||(sk<out.best.skew+0.02&&shot.sharp>out.best.sharp)){ if(out.best) delete out.best.full; out.best=shot; shot.full=warp(fc,r.corners,TW,TH); }
+        out.push(shot); }
+      onProgress?.(i+1,n,out.length);
+      await new Promise(r=>setTimeout(r,0));
+    }
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
+// Pick up to k frames: sharp ones, spread over as many different angles as possible (start from `seed` dirs).
+export function pickAngles(shots, k, seed=[[0,0]]){
+  if(!shots.length) return [];
+  const sh=shots.map(s=>s.sharp).sort((a,b)=>a-b), med=sh[Math.floor(sh.length/2)];
+  let pool=shots.filter(s=>s.sharp>=med*0.45); const chosen=[], taken=seed.slice();
+  while(chosen.length<k&&pool.length){
+    let best=null,bd=-1; for(const s of pool){ let d=Infinity; for(const t of taken) d=Math.min(d,Math.hypot(s.dir[0]-t[0],s.dir[1]-t[1])); if(d>bd){bd=d;best=s;} }
+    if(bd<0.04) break;                        // the rest repeat angles we already have
+    chosen.push(best); taken.push(best.dir); pool=pool.filter(s=>s!==best);
+  }
+  return chosen;
 }

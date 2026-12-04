@@ -1,5 +1,5 @@
 // Offline card viewer: everything runs in this one file. Cards are kept in this browser (IndexedDB).
-import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, viewSet, viewDir, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
+import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, viewSet, viewDir, videoShots, pickAngles, upsideDown, rot180, alignTo, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
 import { createViewer } from '../../card-site/public/js/card3d.js';
 import BACK from '../../card-site/public/assets/back.jpg';
 import BACKMASK from '../../card-site/public/assets/backmask.jpg';
@@ -38,99 +38,162 @@ function showTab(t) {
 $('tabAdd').onclick = () => showTab('add');
 $('tabMine').onclick = () => showTab('mine');
 
-// ---------- upload: 3 front slots, 3 back slots ----------
+// ---------- upload: per side a straight photo, a video, and 2 optional angled photos ----------
 // shot = { file, corners, found, skew, small (AW x AH), url (preview), busy }
+// video = { file, busy, msg, shots: [{can, corners, dir, skew, sharp, knownBack}], url }
 const slots = { front: [null, null, null], back: [null, null, null] };
-let saving = false;
+const videos = { front: null, back: null };
+let saving = false, err = '';
 
 async function finishShot(s, photo) {
+  s.pw = photo.width; s.ph = photo.height;
   s.skew = skewOf(s.corners);
   s.small = warp(photo, s.corners, AW, AH);
   if (s.url) URL.revokeObjectURL(s.url);
   s.url = URL.createObjectURL(await toBlob(scaled(s.small, 260, 363), 0.8));
 }
 async function fillSlot(side, i, file) {
-  const s = { file, busy: true }; slots[side][i] = s; drawSlots();
+  const s = { file, busy: true }; slots[side][i] = s; err = ''; drawSlots();
   try {
     const photo = await loadPhoto(file);
     const r = findCard(photo);
     s.found = r.sure; s.knownBack = side === 'back' && !!r.knownBack;
     s.corners = r.corners || [[photo.width * .15, photo.height * .15], [photo.width * .85, photo.height * .15], [photo.width * .85, photo.height * .85], [photo.width * .15, photo.height * .85]];
     await finishShot(s, photo);
-  } catch (e) { slots[side][i] = null; setStatus(e.message); }
+  } catch (e) { slots[side][i] = null; err = e.message; }
   s.busy = false; drawSlots();
 }
-function drawSlots() {
-  for (const side of ['front', 'back']) {
-    const box = document.querySelector(`.slots[data-side="${side}"]`);
-    box.replaceChildren(...slots[side].map((s, i) => {
-      const el = document.createElement('label'); el.className = 'slot';
-      if (!s) {
-        el.innerHTML = `<input type="file" accept="image/*" class="sr" multiple><span>+ Photo ${i + 1}</span>`;
-        el.querySelector('input').onchange = e => {
-          // several photos chosen at once fill the empty slots in order
-          const files = [...e.target.files].filter(f => f.type.startsWith('image/'));
-          const free = slots[side].map((x, j) => x ? -1 : j).filter(j => j >= i).concat(slots[side].map((x, j) => x ? -1 : j).filter(j => j >= 0 && j < i));
-          files.slice(0, free.length).forEach((f, k) => fillSlot(side, free[k], f));
-        };
-        return el;
-      }
-      el.classList.add('filled'); if (s.corners && !s.found) el.classList.add('bad');
-      if (s.url) { const img = new Image(); img.src = s.url; img.alt = `${side} photo ${i + 1}`; el.append(img); }
-      if (s.busy) { const b = document.createElement('span'); b.className = 'busy'; b.textContent = 'Reading…'; el.append(b); return el; }
-      const x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove photo');
-      x.onclick = e => { e.preventDefault(); if (s.url) URL.revokeObjectURL(s.url); slots[side][i] = null; drawSlots(); };
-      const fix = document.createElement('button'); fix.className = 'fix'; fix.textContent = s.found ? 'Corners' : 'Fix corners';
-      fix.onclick = e => { e.preventDefault(); openEditor(s); };
-      el.append(x, fix); el.onclick = e => e.preventDefault();
-      return el;
+async function fillVideo(side, file) {
+  const v = { file, busy: true, msg: 'Reading video…', shots: [] }; videos[side] = v; err = ''; drawSlots();
+  try {
+    v.shots = await videoShots(file, 28, (i, n) => { v.msg = `Reading video… ${i}/${n}`; drawSlots(); });
+    if (videos[side] !== v) return;                       // removed while reading
+    if (v.shots.length < 2) throw new Error("Couldn't find the card in the video. Film it on a plain table with the whole card in view.");
+    v.url = URL.createObjectURL(await toBlob(scaled(v.shots.best.can, 260, 363), 0.8));
+  } catch (e) { if (videos[side] === v) videos[side] = null; err = e.message; }
+  v.busy = false; drawSlots();
+}
+const pickFiles = (accept, multiple, fn) => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept; inp.multiple = multiple; inp.className = 'sr';
+  inp.onchange = e => fn([...e.target.files]); return inp;
+};
+function tile(label, cls) { const el = document.createElement('label'); el.className = 'slot ' + (cls || ''); el.innerHTML = `<span>${label}</span>`; return el; }
+function removeBtn(fn) {
+  const x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Remove');
+  x.onclick = e => { e.preventDefault(); fn(); drawSlots(); }; return x;
+}
+function photoTile(side, i) {
+  const s = slots[side][i];
+  if (!s) {
+    const el = tile(i ? '+ Angled photo<small>optional</small>' : '+ Straight photo');
+    el.prepend(pickFiles('image/*', true, files => {
+      // several photos chosen at once fill the empty photo slots in order
+      files = files.filter(f => f.type.startsWith('image/'));
+      const free = [0, 1, 2].filter(j => !slots[side][j]).sort((a, b) => (a < i) - (b < i));
+      files.slice(0, free.length).forEach((f, k) => fillSlot(side, free[k], f));
     }));
+    return el;
   }
-  const busy = [...slots.front, ...slots.back].some(s => s?.busy);
-  $('save').disabled = saving || busy || !slots.front.some(Boolean) || !$('cname').value.trim();
-  if (!saving) setStatus(!slots.front.some(Boolean) ? 'Add at least one front photo.' : !$('cname').value.trim() ? 'Type a name.' : busy ? 'Reading photos…' : '');
+  const el = tile('', 'filled' + (s.corners && !s.found ? ' bad' : ''));
+  el.querySelector('span').remove();
+  if (s.url) { const img = new Image(); img.src = s.url; img.alt = `${side} photo ${i + 1}`; el.append(img); }
+  if (s.busy) { const b = document.createElement('span'); b.className = 'busy'; b.textContent = 'Reading…'; el.append(b); return el; }
+  const fix = document.createElement('button'); fix.className = 'fix'; fix.textContent = s.found ? 'Corners' : 'Fix corners';
+  fix.onclick = e => { e.preventDefault(); openEditor(s); };
+  el.append(removeBtn(() => { if (s.url) URL.revokeObjectURL(s.url); slots[side][i] = null; }), fix); el.onclick = e => e.preventDefault();
+  return el;
+}
+function videoTile(side) {
+  const v = videos[side];
+  if (!v) {
+    const el = tile('+ Video<small>slowly tilt the card</small>', 'vid');
+    el.prepend(pickFiles('video/*', false, files => files[0] && fillVideo(side, files[0])));
+    return el;
+  }
+  const el = tile('', 'filled vid'); el.querySelector('span').remove(); el.onclick = e => e.preventDefault();
+  if (v.url) { const img = new Image(); img.src = v.url; img.alt = `${side} video`; el.append(img); }
+  if (v.busy) { const b = document.createElement('span'); b.className = 'busy'; b.textContent = v.msg; el.append(b); }
+  else { const b = document.createElement('span'); b.className = 'fix'; b.textContent = `▶ ${v.shots.length} angles`; el.append(b); }
+  el.append(removeBtn(() => { if (v.url) URL.revokeObjectURL(v.url); videos[side] = null; }));
+  return el;
+}
+function drawSlots() {
+  for (const side of ['front', 'back'])
+    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(photoTile(side, 0), videoTile(side), photoTile(side, 1), photoTile(side, 2));
+  const busy = [...slots.front, ...slots.back, videos.front, videos.back].some(s => s?.busy);
+  const hasFront = slots.front.some(Boolean) || videos.front;
+  $('save').disabled = saving || busy || !hasFront || !$('cname').value.trim();
+  if (!saving) setStatus(err || (!hasFront ? 'Add a front photo or video.' : !$('cname').value.trim() ? 'Type a name.' : busy ? 'Reading…' : ''));
 }
 const setStatus = t => $('status').textContent = t;
 $('cname').oninput = drawSlots;
 
-// the straightest photo is the picture; the others give the shine
-async function buildSide(list) {
-  const mi = list.reduce((best, s, i) => s.skew < list[best].skew ? i : best, 0), main = list[mi];
-  // turn the angled photos the same way up as the main one
-  for (const s of list) if (s !== main) {
-    const ph = await loadPhoto(s.file), c = orientLike(main.small, ph, s.corners);
-    if (c !== s.corners) { s.corners = c; s.small = warp(ph, c, AW, AH); }
+let stdBackCan = null;
+const stdBack = () => stdBackCan || new Promise((res, rej) => {
+  const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = AW; c.height = AH; c.getContext('2d').drawImage(im, 0, 0, AW, AH); res(stdBackCan = c); };
+  im.onerror = () => rej(new Error('built-in back missing')); im.src = BACK;
+});
+// One side: the straight photo is the sharp picture; angled photos and video frames show how it changes with the angle.
+async function buildSide(list, vid, side) {
+  let frames = vid ? vid.shots.slice() : []; const best = vid?.shots.best;
+  let mainSmall, full, others = [], main = null;
+  if (list.length) {
+    const mi = list.reduce((best, s, i) => s.skew < list[best].skew ? i : best, 0); main = list[mi];
+    for (const s of list) if (s !== main) {          // turn the angled photos the same way up as the main one
+      const ph = await loadPhoto(s.file), c = orientLike(main.small, ph, s.corners);
+      if (c !== s.corners) { s.corners = c; s.small = warp(ph, c, AW, AH); }
+    }
+    mainSmall = main.small; full = warp(await loadPhoto(main.file), main.corners, TW, TH);
+    others = list.filter(s => s !== main);
+  } else { mainSmall = best.can; full = best.full; }
+  const standard = side === 'back' && list.every(s => s.knownBack) && (!frames.length || frames.filter(f => f.knownBack).length * 2 >= frames.length);
+  // standard back: the angles are lined up with the clean built-in back, which is what the viewer shows
+  if (standard) mainSmall = await stdBack();
+  let views = null, shineSrc = others.map(s => s.small);
+  if (frames.length >= 2) {
+    // video frames the same way up as the picture (a turned phone can flip them)
+    // orient the straightest frame against the picture, then every frame against that frame (same lighting, so more reliable)
+    const flip = f => ({ ...f, can: rot180(f.can), dir: [-f.dir[0], -f.dir[1]] });
+    let ref = frames.reduce((a, b) => a.skew < b.skew ? a : b);
+    const ref0 = ref; if (ref.can !== mainSmall && upsideDown(mainSmall, ref.can)) ref = flip(ref);
+    frames = frames.map(f => f === ref0 ? ref : upsideDown(ref.can, f.can) ? flip(f) : f);
+    const picked = [ref, ...pickAngles(frames.filter(f => f !== ref), 15, [ref.dir])];
+    setStatus(`Lining up ${picked.length} angles…`);
+    for (const f of picked) { f.can = f.can === mainSmall ? f.can : alignTo(mainSmall, f.can); f.aligned = true; await new Promise(r => setTimeout(r, 0)); }
+    views = viewSet(mainSmall, picked, 0, standard);
+    shineSrc = shineSrc.concat(pickAngles(picked.slice(1), 5, [ref.dir]).map(f => f.can));
+  } else if (others.length) {
+    views = viewSet(mainSmall, [{ can: main.small, dir: viewDir(main.corners, main.pw, main.ph) }, ...others.map(s => ({ can: s.small, dir: viewDir(s.corners, s.pw, s.ph) }))], 0, standard);
   }
-  const full = warp(await loadPhoto(main.file), main.corners, TW, TH);
-  let shine = null;
-  const others = list.filter((_, i) => i !== mi);
-  if (list.length >= 2) shine = shineMap(main.small, others.map(s => s.small));
-  // the real photos, for showing the card as it looked from each angle
-  const views = list.length >= 2 ? viewSet(main.small, others.map(s => ({ can: s.small, dir: viewDir(s.corners) }))) : null;
-  return { full, shine, views };
+  const shine = shineSrc.length ? shineMap(mainSmall, shineSrc) : null;
+  return { full, shine, views, standard };
 }
 $('save').onclick = async () => {
   saving = true; $('save').disabled = true; setStatus('Making the 3D card…');
   try {
-    const fr = await buildSide(slots.front.filter(Boolean));
-    // photos of the standard back use the clean built-in back: no room shadow, no glare
-    const backs = slots.back.filter(Boolean), bk = backs.length && !backs.every(s => s.knownBack) ? await buildSide(backs) : null;
+    const fr = await buildSide(slots.front.filter(Boolean), videos.front, 'front');
+    const backs = slots.back.filter(Boolean), bk = backs.length || videos.back ? await buildSide(backs, videos.back, 'back') : null;
+    // photos of the standard back use the clean built-in back (no room shadow); the angles still add the real glare
+    const own = bk && !bk.standard;
     const rec = {
       id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), created_at: Date.now(),
       name: $('cname').value.trim(), number: $('cnum').value.trim(),
       finish: fr.shine ? (fr.shine.strength > SHINY ? 'gloss' : 'matte') : 'gloss',
       front: await toBlob(fr.full, 0.88), thumb: await toBlob(scaled(fr.full, THW, THH), 0.8),
       shine: fr.shine ? await toBlob(fr.shine.canvas, 0.9) : null,
-      views: fr.views ? await toBlob(fr.views.canvas, 0.9) : null, viewDirs: fr.views?.dirs || null, viewGrid: fr.views ? [fr.views.cols, fr.views.rows] : null,
-      back: bk ? await toBlob(bk.full, 0.88) : null, backmask: bk ? await toBlob(backMaskFrom(bk.full), 0.85) : null,
-      backshine: bk?.shine ? await toBlob(bk.shine.canvas, 0.9) : null,
+      views: fr.views ? await toBlob(fr.views.canvas, 0.88) : null, viewDirs: fr.views?.dirs || null, viewGrid: fr.views ? [fr.views.cols, fr.views.rows] : null, viewRef: fr.views?.ref || 0,
+      back: own ? await toBlob(bk.full, 0.88) : null, backmask: own ? await toBlob(backMaskFrom(bk.full), 0.85) : null,
+      backshine: own && bk.shine ? await toBlob(bk.shine.canvas, 0.9) : null,
+      backViews: bk?.views ? await toBlob(bk.views.canvas, 0.88) : null, backViewDirs: bk?.views?.dirs || null,
+      backViewGrid: bk?.views ? [bk.views.cols, bk.views.rows] : null, backViewRef: bk?.views?.ref || 0,
     };
     await db.put(rec);
-    for (const s of [...slots.front, ...slots.back]) if (s?.url) URL.revokeObjectURL(s.url);
-    slots.front = [null, null, null]; slots.back = [null, null, null]; $('cname').value = ''; $('cnum').value = '';
+    for (const s of [...slots.front, ...slots.back, videos.front, videos.back]) if (s?.url) URL.revokeObjectURL(s.url);
+    slots.front = [null, null, null]; slots.back = [null, null, null]; videos.front = videos.back = null;
+    $('cname').value = ''; $('cnum').value = '';
     saving = false; drawSlots(); setStatus('');
     await loadGallery(); showTab('mine');
-  } catch (e) { saving = false; drawSlots(); setStatus('Could not save: ' + e.message); }
+  } catch (e) { saving = false; err = 'Could not save: ' + e.message; drawSlots(); }
 };
 drawSlots();
 
@@ -220,7 +283,8 @@ async function openCard(id) {
   try {
     await viewer.show({ front: url(c.front), finish: c.finish, shine: url(c.shine),
       back: url(c.back) || BACK, backMask: url(c.backmask) || BACKMASK, backShine: c.back ? url(c.backshine) : null,
-      views: url(c.views), viewDirs: c.viewDirs, viewGrid: c.viewGrid });
+      views: url(c.views), viewDirs: c.viewDirs, viewGrid: c.viewGrid, viewRef: c.viewRef,
+      backViews: url(c.backViews), backViewDirs: c.backViewDirs, backViewGrid: c.backViewGrid, backViewRef: c.backViewRef });
     document.body.dataset.ready = '1';
   } catch (e) { $('msg').textContent = e.message; document.body.dataset.ready = 'error'; }
 }
