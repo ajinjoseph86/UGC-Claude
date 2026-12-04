@@ -99,9 +99,11 @@ function photoTile(side, i) {
   el.querySelector('span').remove();
   if (s.url) { const img = new Image(); img.src = s.url; img.alt = `${side} photo ${i + 1}`; el.append(img); }
   if (s.busy) { const b = document.createElement('span'); b.className = 'busy'; b.textContent = 'Reading…'; el.append(b); return el; }
-  const fix = document.createElement('button'); fix.className = 'fix'; fix.textContent = s.found ? 'Corners' : 'Fix corners';
-  fix.onclick = e => { e.preventDefault(); openEditor(s); };
-  el.append(removeBtn(() => { if (s.url) URL.revokeObjectURL(s.url); slots[side][i] = null; }), fix); el.onclick = e => e.preventDefault();
+  el.append(removeBtn(() => { if (s.url) URL.revokeObjectURL(s.url); slots[side][i] = null; })); el.onclick = e => e.preventDefault();
+  if (!s.found) {     // only when the card wasn't found for sure
+    const fix = document.createElement('button'); fix.className = 'fix'; fix.textContent = 'Fix corners';
+    fix.onclick = e => { e.preventDefault(); openEditor(s); }; el.append(fix);
+  }
   return el;
 }
 function videoTile(side) {
