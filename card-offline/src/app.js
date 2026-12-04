@@ -84,6 +84,8 @@ function removeBtn(fn) {
 }
 function photoTile(side, i) {
   const s = slots[side][i];
+  // with a video, the angled photos aren't needed: the video has those angles
+  if (!s && i && videos[side]) return tile(`Photo ${i + 1}<small>not needed: video added</small>`, 'off');
   if (!s) {
     const el = tile(['+ Photo 1<small>straight down</small>', '+ Photo 2<small>from the left</small>', '+ Photo 3<small>from the right</small>'][i]);
     el.prepend(pickFiles('image/*', true, files => {
