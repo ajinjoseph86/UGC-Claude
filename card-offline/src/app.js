@@ -1,5 +1,5 @@
 // Offline card viewer: everything runs in this one file. Cards are kept in this browser (IndexedDB).
-import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, foilSet, viewDir, videoShots, pickAngles, upsideDown, rot180, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
+import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, foilSet, viewDir, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
 import { createViewer } from '../../card-site/public/js/card3d.js';
 import BACK from '../../card-site/public/assets/back.jpg';
 import BACKMASK from '../../card-site/public/assets/backmask.jpg';
@@ -43,8 +43,6 @@ $('tabMine').onclick = () => showTab('mine');
 // ---------- upload: per side 3 photos: straight, tilted left, tilted right ----------
 // shot = { file, corners, found, skew, small (AW x AH), url (preview), busy }
 const slots = { front: [null, null, null], back: [null, null, null] };
-// or per side one video (slowly tilt the card): video = { file, busy, msg, shots: [{can, corners, dir, skew, sharp, knownBack}], url }
-const videos = { front: null, back: null }, useVideo = { front: false, back: false };
 let saving = false, err = '';
 
 async function finishShot(s, photo) {
@@ -65,29 +63,6 @@ async function fillSlot(side, i, file) {
     await finishShot(s, photo);
   } catch (e) { slots[side][i] = null; err = e.message; }
   s.busy = false; drawSlots();
-}
-async function fillVideo(side, file) {
-  const v = { file, busy: true, msg: 'Reading video…', shots: [] }; videos[side] = v; err = ''; drawSlots();
-  try {
-    v.shots = await videoShots(file, 28, (i, n) => { v.msg = `Reading video… ${i}/${n}`; drawSlots(); });
-    if (videos[side] !== v) return;                       // removed while reading
-    if (v.shots.length < 2) throw new Error("Couldn't find the card in the video. Film it on a plain table with the whole card in view.");
-    v.url = URL.createObjectURL(await toBlob(scaled(v.shots.best.can, 260, 363), 0.8));
-  } catch (e) { if (videos[side] === v) videos[side] = null; err = e.message; }
-  v.busy = false; drawSlots();
-}
-function videoTile(side) {
-  const v = videos[side];
-  if (!v) {
-    const el = tile('+ Video<small>start straight above, then slowly tilt the card left, right, up and down</small>', 'vid');
-    el.prepend(pickFiles('video/*', false, files => files[0] && fillVideo(side, files[0])));
-    return el;
-  }
-  const el = tile('', 'filled vid'); el.querySelector('span').remove(); el.onclick = e => e.preventDefault();
-  if (v.url) { const img = new Image(); img.src = v.url; img.alt = `${side} video`; el.append(img); }
-  const b = document.createElement('span'); b.className = v.busy ? 'busy' : 'fix'; b.textContent = v.busy ? v.msg : `▶ ${v.shots.length} angles`; el.append(b);
-  if (!v.busy) el.append(removeBtn(() => { if (v.url) URL.revokeObjectURL(v.url); videos[side] = null; }));
-  return el;
 }
 const pickFiles = (accept, multiple, fn) => {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept; inp.multiple = multiple; inp.className = 'sr';
@@ -120,13 +95,10 @@ function photoTile(side, i) {
 }
 function drawSlots() {
   for (const side of ['front', 'back']) {
-    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(...(useVideo[side] ? [videoTile(side)] : [0, 1, 2].map(i => photoTile(side, i))));
-    const alt = document.querySelector(`.alt[data-side="${side}"]`);
-    alt.textContent = useVideo[side] ? 'Use 3 photos instead' : 'Use a video instead';
-    alt.onclick = () => { useVideo[side] = !useVideo[side]; err = ''; drawSlots(); };
+    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(...[0, 1, 2].map(i => photoTile(side, i)));
   }
-  const busy = [...slots.front, ...slots.back, videos.front, videos.back].some(s => s?.busy);
-  const hasFront = useVideo.front ? !!videos.front?.shots.length : slots.front.some(Boolean), fewFront = !useVideo.front && slots.front.filter(Boolean).length < 3;
+  const busy = [...slots.front, ...slots.back].some(s => s?.busy);
+  const hasFront = slots.front.some(Boolean), fewFront = slots.front.filter(Boolean).length < 3;
   $('save').disabled = saving || busy || !hasFront || !$('cname').value.trim();
   if (!saving) setStatus(err || (!hasFront ? 'Add the front photos.' : !$('cname').value.trim() ? 'Type a name.' : busy ? 'Reading…'
     : fewFront ? 'Tip: add both tilted photos so the foil shine matches the real card.' : ''));
@@ -135,8 +107,7 @@ const setStatus = t => $('status').textContent = t;
 $('cname').oninput = drawSlots;
 
 // One side: the straight photo is the sharp picture; the tilted photos add the real foil light as the card turns.
-async function buildSide(list, side, vid) {
-  if (vid) return buildFromVideo(vid, side);
+async function buildSide(list, side) {
   const mi = list.reduce((best, s, i) => s.skew < list[best].skew ? i : best, 0), main = list[mi];
   for (const s of list) if (s !== main) {          // turn the tilted photos the same way up as the main one
     const ph = await loadPhoto(s.file), c = orientLike(main.small, ph, s.corners);
@@ -153,26 +124,11 @@ async function buildSide(list, side, vid) {
   }
   return { full, shine, foil, standard };
 }
-// From a video alone: the straightest sharp frame is the picture, well-spread tilted frames are the foil layers.
-async function buildFromVideo(vid, side) {
-  const best = vid.shots.best, flip = f => ({ ...f, can: rot180(f.can), dir: [-f.dir[0], -f.dir[1]] });
-  const frames = vid.shots.filter(f => f !== best).map(f => upsideDown(best.can, f.can) ? flip(f) : f);   // a turned phone can flip frames
-  const picked = pickAngles(frames, 4, [best.dir]);
-  const standard = side === 'back' && vid.shots.filter(f => f.knownBack).length * 2 >= vid.shots.length;
-  let foil = null, shine = null;
-  if (picked.length) {
-    setStatus(`Lining up ${picked.length} angles from the video…`); await new Promise(r => setTimeout(r, 0));
-    foil = foilSet(best.can, picked.map(f => ({ can: f.can, dir: f.dir })), best.dir);
-    shine = shineMap(best.can, picked.map(f => f.can));
-  }
-  return { full: best.full, shine, foil, standard };
-}
 $('save').onclick = async () => {
   saving = true; $('save').disabled = true; setStatus('Making the 3D card…');
   try {
-    const fr = await buildSide(slots.front.filter(Boolean), 'front', useVideo.front && videos.front);
-    const bvid = useVideo.back && videos.back?.shots.length ? videos.back : null, backs = useVideo.back ? [] : slots.back.filter(Boolean);
-    const bk = bvid || backs.length ? await buildSide(backs, 'back', bvid) : null;
+    const fr = await buildSide(slots.front.filter(Boolean), 'front');
+    const backs = slots.back.filter(Boolean), bk = backs.length ? await buildSide(backs, 'back') : null;
     // photos of the standard back use the clean built-in back (no room shadow); the angles still add the real glare
     const own = bk && !bk.standard;
     const rec = {
@@ -188,8 +144,8 @@ $('save').onclick = async () => {
       backFoil: bk?.foil ? await toBlob(bk.foil.canvas, 0.92) : null, backFoilDirs: bk?.foil?.dirs || null, backFoilScale: bk?.foil?.scale || 1,
     };
     await db.put(rec);
-    for (const s of [...slots.front, ...slots.back, videos.front, videos.back]) if (s?.url) URL.revokeObjectURL(s.url);
-    slots.front = [null, null, null]; slots.back = [null, null, null]; videos.front = videos.back = null;
+    for (const s of [...slots.front, ...slots.back]) if (s?.url) URL.revokeObjectURL(s.url);
+    slots.front = [null, null, null]; slots.back = [null, null, null];
     $('cname').value = '';
     saving = false; drawSlots(); setStatus('');
     await loadGallery(); showTab('mine');
@@ -240,169 +196,281 @@ $('edSave').onclick = async () => {
 
 // ---------- my cards ----------
 let cards = [], thumbUrls = [];
-// ---------- organizing: folders, sort, search, select, drag to reorder ----------
-const org = { folder: '', sort: 'mine', q: '', on: false, sel: new Set() };
+// ---------- My cards: folders, sort, search, select, drag to rearrange ----------
+const org = { folder: '', sort: 'mine', q: '', sel: new Set() };
 const NOF = '\u0000none';   // the "No folder" filter
 const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 org.sort = ls.get('cv-sort', 'mine');
 const ord = c => c.order ?? -c.created_at;   // older cards (saved before ordering existed) keep newest-first
 const folderNames = () => [...new Set([...cards.map(c => c.folder).filter(Boolean), ...ls.get('cv-folders', [])])].sort((a, b) => a.localeCompare(b));
-function saveEmptyFolders(extra) { ls.set('cv-folders', [...new Set([...ls.get('cv-folders', []), ...(extra ? [extra] : [])])]); }
+const rememberFolder = f => { if (f) ls.set('cv-folders', [...new Set([...ls.get('cv-folders', []), f])]); };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+// small dialog in the app's style (instead of the browser's prompt/confirm)
+function ask({ title, text = '', value = null, ok = 'OK', danger = false }) {
+  return new Promise(res => {
+    const d = $('ask'), inp = $('askI');
+    $('askT').textContent = title; $('askP').textContent = text; $('askOk').textContent = ok;
+    $('askOk').className = danger ? 'danger' : 'primary';
+    inp.hidden = value === null; inp.value = value ?? '';
+    d.onclose = () => res(d.returnValue === 'ok' ? (value === null ? true : inp.value.trim() || null) : null);
+    d.returnValue = ''; d.showModal(); if (value !== null) { inp.focus(); inp.select(); } else $('askOk').focus();
+  });
+}
+const askFolderName = (value = '') => ask({ title: value ? 'Rename folder' : 'New folder', value, ok: value ? 'Rename' : 'Create' });
 
 async function loadGallery() {
   try { cards = await db.all(); }
   catch (e) { cards = []; $('empty').hidden = false; $('empty').textContent = 'Could not read saved cards: ' + e.message; return; }
-  const names = folderNames();
-  if (org.folder && org.folder !== NOF && !names.includes(org.folder)) org.folder = '';
+  if (org.folder && org.folder !== NOF && !folderNames().includes(org.folder)) org.folder = '';
+  for (const id of [...org.sel]) if (!cards.some(c => c.id === id)) org.sel.delete(id);
   drawGallery();
 }
 function visible() {
   const q = org.q.toLowerCase();
-  let list = cards.filter(c => (!org.folder || (org.folder === NOF ? !c.folder : c.folder === org.folder)) && (!q || c.name.toLowerCase().includes(q) || (c.folder || '').toLowerCase().includes(q)));
+  const list = cards.filter(c => (!org.folder || (org.folder === NOF ? !c.folder : c.folder === org.folder)) && (!q || c.name.toLowerCase().includes(q) || (c.folder || '').toLowerCase().includes(q)));
   const by = { mine: (a, b) => ord(a) - ord(b), new: (a, b) => b.created_at - a.created_at, old: (a, b) => a.created_at - b.created_at,
     az: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }), za: (a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }) }[org.sort];
   return list.sort(by);
 }
+const canRearrange = () => org.sort === 'mine' && !org.q;
+
 function drawFolders() {
-  const names = folderNames(), mk = (label, val, n) => {
-    const b = document.createElement('button'); b.setAttribute('role', 'tab'); b.dataset.folder = val;
-    b.setAttribute('aria-selected', org.folder === val); b.textContent = label;
-    if (n != null) { const s = document.createElement('span'); s.className = 'n'; s.textContent = n; b.append(s); }
-    b.onclick = () => { org.folder = val; drawGallery(); };
+  const names = folderNames();
+  const chip = (label, val, n) => {
+    const b = el('button', { role: 'tab', className: 'chip' }, label);
+    b.dataset.folder = val; b.setAttribute('aria-selected', org.folder === val);
+    if (n != null) b.append(el('span', { className: 'n', textContent: n }));
+    if (val && val !== NOF && org.folder === val) {     // the open folder: its own menu (rename / remove)
+      const m = el('span', { className: 'more', textContent: '⋯', title: 'Folder options', role: 'button', tabIndex: 0 });
+      m.setAttribute('aria-label', `Options for folder ${label}`);
+      m.onclick = e => { e.stopPropagation(); folderMenu(m, val); };
+      m.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); folderMenu(m, val); } };
+      b.append(m);
+    }
+    b.onclick = () => { org.folder = val; org.sel.clear(); drawGallery(); };
     return b;
   };
-  const chips = [mk('All', '', cards.length), ...names.map(f => mk(f, f, cards.filter(c => c.folder === f).length))];
-  if (names.length && cards.some(c => !c.folder)) chips.push(mk('No folder', NOF, cards.filter(c => !c.folder).length));
-  const add = document.createElement('button'); add.textContent = '+ New folder'; add.onclick = () => newFolder(); chips.push(add);
+  const chips = [chip('All', '', cards.length), ...names.map(f => chip(f, f, cards.filter(c => c.folder === f).length))];
+  if (names.length && cards.some(c => !c.folder)) chips.push(chip('No folder', NOF, cards.filter(c => !c.folder).length));
+  const add = el('button', { className: 'newf', textContent: '+ New folder' });
+  add.onclick = async () => { const n = await askFolderName(); if (n) { rememberFolder(n); org.folder = n; drawGallery(); } };
+  chips.push(add);
   $('folders').replaceChildren(...chips);
-  $('folderList').replaceChildren(...names.map(f => Object.assign(document.createElement('option'), { value: f })));
+  $('folderList').replaceChildren(...names.map(f => el('option', { value: f })));
 }
 function folderOptions(sel, current, label) {
-  const o = (t, v) => Object.assign(document.createElement('option'), { textContent: t, value: v });
+  const o = (t, v) => el('option', { textContent: t, value: v });
   sel.replaceChildren(...(label ? [o(label, '')] : []), ...folderNames().map(f => o((label ? '→ ' : '') + f, 'f:' + f)), o(label ? '→ No folder' : 'No folder', 'none'), o('+ New folder…', 'new'));
   sel.value = current ?? '';
 }
-function newFolder() {
-  const n = prompt('New folder name:')?.trim(); if (!n) return null;
-  saveEmptyFolders(n); org.folder = n; drawGallery(); return n;
+async function folderFromChoice(v) {           // value of a folder <select> -> folder name, null (no folder) or undefined (cancelled)
+  if (v === 'none') return null;
+  if (v === 'new') { const n = await askFolderName(); return n || undefined; }
+  return v.startsWith('f:') ? v.slice(2) : undefined;
 }
 async function moveCards(ids, folder) {
   const list = cards.filter(c => ids.includes(c.id)); list.forEach(c => c.folder = folder || null);
-  if (folder) saveEmptyFolders(folder);
-  await db.putMany(list); drawGallery();
+  rememberFolder(folder); await db.putMany(list); drawGallery();
 }
+async function deleteCards(ids) {
+  const list = cards.filter(c => ids.includes(c.id)); if (!list.length) return;
+  const ok = await ask({ title: list.length === 1 ? `Delete “${list[0].name}”?` : `Delete ${list.length} cards?`, text: "This can't be undone.", ok: 'Delete', danger: true });
+  if (!ok) return;
+  await db.delMany(list.map(c => c.id)); list.forEach(c => org.sel.delete(c.id)); await loadGallery();
+}
+async function renameCard(c) {
+  const n = await ask({ title: 'Rename card', value: c.name, ok: 'Rename' });
+  if (!n || n === c.name) return false;
+  c.name = n; await db.put(c); drawGallery(); return true;
+}
+
 function drawGallery() {
   thumbUrls.forEach(URL.revokeObjectURL); thumbUrls = [];
-  drawFolders();
-  const list = visible(), dragOK = org.on && org.sort === 'mine' && !org.q;
-  $('pageMine').classList.toggle('organizing', org.on);
+  closePop(); drawFolders();
+  const list = visible();
+  $('pageMine').classList.toggle('selecting', org.sel.size > 0);
   $('grid').replaceChildren(...list.map(c => {
-    const a = document.createElement('a'); a.className = 'tile' + (org.sel.has(c.id) ? ' sel' : ''); a.href = '#'; a.dataset.id = c.id;
-    a.onclick = e => { e.preventDefault(); if (a.dataset.dragged) { delete a.dataset.dragged; return; } if (org.on) toggleSel(c.id); else openCard(c.id); };
-    const img = new Image(240, 335); img.alt = c.name; img.src = URL.createObjectURL(c.thumb); thumbUrls.push(img.src); img.draggable = false;
-    const ck = document.createElement('span'); ck.className = 'ck'; ck.textContent = org.sel.has(c.id) ? '✓' : '';
-    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = c.name;
-    a.append(img, ck, nm);
-    if (c.folder && !org.folder) { const fd = document.createElement('div'); fd.className = 'fd'; fd.textContent = '📁 ' + c.folder; a.append(fd); }
-    if (org.on) { a.draggable = false; a.ondragstart = e => e.preventDefault(); dragTile(a, dragOK); }
+    const a = el('a', { className: 'tile' + (org.sel.has(c.id) ? ' sel' : ''), href: '#', draggable: false });
+    a.dataset.id = c.id; a.ondragstart = e => e.preventDefault();
+    a.setAttribute('aria-label', c.name + (c.folder ? `, in ${c.folder}` : ''));
+    a.onclick = e => { e.preventDefault(); if (a.dataset.dragged) return; if (org.sel.size) toggleSel(c.id); else openCard(c.id); };
+    const img = new Image(240, 335); img.alt = ''; img.src = URL.createObjectURL(c.thumb); thumbUrls.push(img.src); img.draggable = false;
+    const ck = el('button', { className: 'ck', type: 'button', textContent: org.sel.has(c.id) ? '✓' : '' });
+    ck.setAttribute('aria-label', (org.sel.has(c.id) ? 'Unselect ' : 'Select ') + c.name); ck.setAttribute('aria-pressed', org.sel.has(c.id));
+    ck.onclick = e => { e.preventDefault(); e.stopPropagation(); toggleSel(c.id); };
+    const dots = el('button', { className: 'dots', type: 'button', textContent: '⋯' });
+    dots.setAttribute('aria-label', 'Options for ' + c.name); dots.setAttribute('aria-haspopup', 'menu');
+    dots.onclick = e => { e.preventDefault(); e.stopPropagation(); cardMenu(dots, c); };
+    a.append(img, ck, dots, el('div', { className: 'nm', textContent: c.name }));
+    if (c.folder && !org.folder) a.append(el('div', { className: 'fd', textContent: '📁 ' + c.folder }));
+    dragTile(a);
     return a;
   }));
   $('count').textContent = cards.length ? `(${cards.length})` : '';
-  $('empty').hidden = !!list.length;
-  $('empty').textContent = cards.length ? (org.q ? 'No cards match your search.' : 'No cards in this folder yet. Use Organize to move cards here.') : 'No cards yet.';
+  const empty = $('empty'); empty.hidden = !!list.length;
+  if (!list.length) {
+    if (!cards.length) { empty.replaceChildren(el('div', { className: 'big', textContent: 'No cards yet' }), el('div', { textContent: 'Add your first card with 3 photos of it.' }));
+      const b = el('button', { className: 'primary', textContent: 'Add card' }); b.style.marginTop = '12px'; b.onclick = () => showTab('add'); empty.append(el('div', {}, b)); }
+    else if (org.q) empty.replaceChildren(el('div', { className: 'big', textContent: 'No matches' }), el('div', { textContent: `Nothing called “${org.q}”${org.folder ? ' in this folder' : ''}.` }));
+    else empty.replaceChildren(el('div', { className: 'big', textContent: 'This folder is empty' }), el('div', { textContent: 'Drag cards onto the folder above, or use a card’s ⋯ menu → Move to.' }));
+  }
   $('sort').value = org.sort;
-  $('orgBtn').setAttribute('aria-pressed', org.on); $('orgBtn').textContent = org.on ? 'Done' : 'Organize';
-  $('orgBar').hidden = !org.on;
-  if (org.on) {
-    const n = org.sel.size;
-    $('selN').textContent = n ? `${n} selected` : (dragOK ? 'Tap cards to select · drag to reorder' : 'Tap cards to select · choose "My order" to drag');
-    folderOptions($('moveTo'), '', 'Move to…'); $('moveTo').disabled = $('delSel').disabled = !n;
-    $('selAll').textContent = n && list.every(c => org.sel.has(c.id)) ? 'Select none' : 'Select all';
-    $('fldBtns').hidden = !org.folder || org.folder === NOF;
+  $('hint2').textContent = !list.length ? '' : canRearrange()
+    ? (matchMedia('(hover:none)').matches ? 'Press and hold a card to drag it into place or onto a folder · ✓ selects several' : 'Drag cards to rearrange or drop them on a folder · ✓ selects several')
+    : org.q ? 'Clear the search to rearrange by dragging.' : 'Sorted automatically · choose “My order” to rearrange by dragging.';
+  const n = org.sel.size, bar = $('selbar'); bar.hidden = !n;
+  if (n) {
+    $('selN').textContent = `${n} selected`;
+    folderOptions($('moveTo'), '', 'Move to…');
+    $('selAll').hidden = list.every(c => org.sel.has(c.id));
   }
 }
 function toggleSel(id) { org.sel.has(id) ? org.sel.delete(id) : org.sel.add(id); drawGallery(); }
 
-// drag a tile to a new place (or onto a folder chip); works with mouse and touch
-function dragTile(tile, canReorder) {
-  tile.onpointerdown = e => {
-    if (e.button) return;
-    const sx = e.clientX, sy = e.clientY; let ghost = null, moved = false, over = null;
-    const ids = org.sel.has(tile.dataset.id) ? [...org.sel] : [tile.dataset.id];
-    const move = ev => {
-      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
-      if (!moved) {
-        moved = true; tile.classList.add('dragging');
-        ghost = tile.querySelector('img').cloneNode(); ghost.className = 'ghost'; document.body.append(ghost);
-      }
-      ghost.style.left = ev.clientX - 55 + 'px'; ghost.style.top = ev.clientY - 70 + 'px';
-      const el = document.elementFromPoint(ev.clientX, ev.clientY);
-      document.querySelectorAll('.chips .drop-on').forEach(b => b.classList.remove('drop-on'));
-      const chip = el?.closest('.chips button[data-folder]');
-      if (chip && chip.dataset.folder !== '') { chip.classList.add('drop-on'); over = { chip }; return; }
-      const t = el?.closest('.tile');
-      over = null;
-      if (canReorder && t && t !== tile) {
-        const r = t.getBoundingClientRect(), after = ev.clientX > r.left + r.width / 2;
-        t.parentNode.insertBefore(tile, after ? t.nextSibling : t);
-      }
-      if (ev.clientY < 60) scrollBy(0, -12); else if (ev.clientY > innerHeight - 60) scrollBy(0, 12);
-    };
-    const up = async () => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
-      ghost?.remove(); tile.classList.remove('dragging');
-      document.querySelectorAll('.chips .drop-on').forEach(b => b.classList.remove('drop-on'));
-      if (!moved) return;
-      tile.dataset.dragged = '1'; setTimeout(() => delete tile.dataset.dragged, 50);
-      if (over?.chip) { const f = over.chip.dataset.folder; await moveCards(ids, f === NOF ? null : f); return; }
-      if (canReorder) await saveOrder();
-    };
-    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
-  };
+// ---- popover menus (card ⋯, folder ⋯) ----
+let popFor = null;
+function closePop() { $('pop').hidden = true; popFor = null; }
+function openPop(anchor, items) {
+  const pop = $('pop');
+  if (popFor === anchor) { closePop(); return; }
+  pop.replaceChildren(...items.map(it => {
+    if (it === '-') return el('div', { className: 'sep' });
+    if (it.label && !it.run) return el('div', { className: 'lbl', textContent: it.label });
+    const b = el('button', { type: 'button', role: 'menuitem', textContent: it.text, className: (it.danger ? 'danger ' : '') + (it.cur ? 'cur' : '') });
+    b.onclick = async e => { e.stopPropagation(); closePop(); await it.run(); };
+    return b;
+  }));
+  pop.hidden = false; popFor = anchor;
+  const r = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let x = r.right - pw, y = r.bottom + 6;
+  x = Math.max(8, Math.min(x, innerWidth - pw - 8));
+  if (y + ph > innerHeight - 8 && r.top - ph - 6 > 8) y = r.top - ph - 6;
+  pop.style.left = x + scrollX + 'px'; pop.style.top = y + scrollY + 'px';
+  pop.querySelector('button')?.focus();
 }
-// write "My order" from the grid as it is now; cards hidden by the folder filter keep their places
-async function saveOrder() {
-  const shownIds = [...$('grid').children].map(t => t.dataset.id);
+addEventListener('pointerdown', e => { if (!$('pop').hidden && !$('pop').contains(e.target) && e.target !== popFor) closePop(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('pop').hidden) { const a = popFor; closePop(); a?.focus(); } });
+addEventListener('resize', closePop);
+function cardMenu(anchor, c) {
+  const list = visible(), i = list.findIndex(x => x.id === c.id), move = canRearrange();
+  openPop(anchor, [
+    { text: 'Open', run: () => openCard(c.id) },
+    { text: 'Rename…', run: () => renameCard(c) },
+    { text: org.sel.has(c.id) ? 'Unselect' : 'Select', run: () => toggleSel(c.id) },
+    ...(move && list.length > 1 ? ['-', ...(i > 0 ? [{ text: '← Move earlier', run: () => nudge(c.id, -1) }, { text: '⇤ Move to start', run: () => nudge(c.id, -Infinity) }] : []),
+      ...(i < list.length - 1 ? [{ text: 'Move later →', run: () => nudge(c.id, 1) }, { text: 'Move to end ⇥', run: () => nudge(c.id, Infinity) }] : [])] : []),
+    '-', { label: 'Move to folder' },
+    ...folderNames().map(f => ({ text: '📁 ' + f, cur: c.folder === f, run: () => moveCards([c.id], f) })),
+    ...(c.folder ? [{ text: 'No folder', run: () => moveCards([c.id], null) }] : []),
+    { text: '+ New folder…', run: async () => { const n = await askFolderName(); if (n) await moveCards([c.id], n); } },
+    '-', { text: 'Delete', danger: true, run: () => deleteCards([c.id]) },
+  ]);
+}
+function folderMenu(anchor, f) {
+  openPop(anchor, [
+    { text: 'Rename folder…', run: async () => {
+      const n = await askFolderName(f); if (!n || n === f) return;
+      ls.set('cv-folders', ls.get('cv-folders', []).filter(x => x !== f).concat(n));
+      const list = cards.filter(c => c.folder === f); list.forEach(c => c.folder = n);
+      await db.putMany(list); org.folder = n; drawGallery(); } },
+    { text: 'Remove folder', danger: true, run: async () => {
+      const list = cards.filter(c => c.folder === f);
+      if (!await ask({ title: `Remove folder “${f}”?`, text: list.length ? `Its ${plural(list.length, 'card')} stay in All cards.` : '', ok: 'Remove', danger: true })) return;
+      ls.set('cv-folders', ls.get('cv-folders', []).filter(x => x !== f));
+      list.forEach(c => c.folder = null); await db.putMany(list); org.folder = ''; drawGallery(); } },
+  ]);
+}
+
+// ---- rearranging ----
+// "My order" is saved for all cards; when a folder is open, the shown cards swap places among themselves
+async function saveOrder(shownIds) {
   const all = [...cards].sort((a, b) => ord(a) - ord(b));
-  const slots = all.map((c, i) => shownIds.includes(c.id) ? i : -1).filter(i => i >= 0);
+  const slotsIdx = all.map((c, i) => shownIds.includes(c.id) ? i : -1).filter(i => i >= 0);
   const byId = Object.fromEntries(cards.map(c => [c.id, c]));
-  shownIds.forEach((id, k) => { all[slots[k]] = byId[id]; });
+  shownIds.forEach((id, k) => { all[slotsIdx[k]] = byId[id]; });
   all.forEach((c, i) => c.order = i);
   await db.putMany(all); drawGallery();
+}
+function nudge(id, d) {
+  const ids = visible().map(c => c.id), i = ids.indexOf(id);
+  const j = Math.max(0, Math.min(ids.length - 1, d === -Infinity ? 0 : d === Infinity ? ids.length - 1 : i + d));
+  ids.splice(i, 1); ids.splice(j, 0, id); return saveOrder(ids);
+}
+// mouse: drag right away; touch: press and hold, then drag (so the page still scrolls normally)
+let dragging = false;
+document.addEventListener('touchmove', e => { if (dragging) e.preventDefault(); }, { passive: false });
+function dragTile(tile) {
+  tile.onpointerdown = e => {
+    if (e.button || e.target.closest('.ck,.dots')) return;
+    const touch = e.pointerType !== 'mouse', sx = e.clientX, sy = e.clientY;
+    let ghost = null, badge = null, started = false, over = null, hold = null, lx = sx, ly = sy, scrollT = null;
+    const ids = org.sel.has(tile.dataset.id) ? [...org.sel] : [tile.dataset.id], reorder = canRearrange() && ids.length === 1;
+    const begin = () => {
+      started = dragging = true; tile.classList.remove('lift'); tile.classList.add('dragging'); closePop();
+      ghost = tile.querySelector('img').cloneNode(); ghost.className = 'ghost'; document.body.append(ghost);
+      if (ids.length > 1) { badge = el('div', { className: 'ghost-n', textContent: ids.length }); document.body.append(badge); }
+      navigator.vibrate?.(15); place(lx, ly);
+    };
+    const place = (x, y) => {
+      ghost.style.left = x - 55 + 'px'; ghost.style.top = y - 75 + 'px';
+      if (badge) { badge.style.left = x + 40 + 'px'; badge.style.top = y - 85 + 'px'; }
+      const at = document.elementFromPoint(x, y);
+      document.querySelectorAll('.chips .drop-on').forEach(b => b.classList.remove('drop-on')); over = null;
+      const chip = at?.closest('.chips button[data-folder]');
+      if (chip && chip.dataset.folder !== '' && chip.dataset.folder !== org.folder) { chip.classList.add('drop-on'); over = chip; return; }
+      const t = at?.closest('.tile');
+      if (reorder && t && t !== tile && t.parentNode === tile.parentNode) {
+        const r = t.getBoundingClientRect(); t.parentNode.insertBefore(tile, x > r.left + r.width / 2 ? t.nextSibling : t);
+      }
+      clearInterval(scrollT); const edge = y < 70 ? -1 : y > innerHeight - 70 ? 1 : 0;
+      if (edge) scrollT = setInterval(() => scrollBy(0, edge * 14), 16);
+    };
+    if (touch) { tile.classList.add('lift'); hold = setTimeout(begin, 380); }
+    const move = ev => {
+      lx = ev.clientX; ly = ev.clientY;
+      if (!started) {
+        if (Math.hypot(lx - sx, ly - sy) < 8) return;
+        if (touch) { clearTimeout(hold); tile.classList.remove('lift'); end(false); return; }   // a swipe: let the page scroll
+        begin();
+      }
+      place(lx, ly);
+    };
+    const end = async drop => {
+      clearTimeout(hold); clearInterval(scrollT); tile.classList.remove('lift');
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel);
+      if (!started) return;
+      dragging = false; ghost?.remove(); badge?.remove(); tile.classList.remove('dragging');
+      document.querySelectorAll('.chips .drop-on').forEach(b => b.classList.remove('drop-on'));
+      tile.dataset.dragged = '1'; setTimeout(() => delete tile.dataset.dragged, 60);
+      if (!drop) { drawGallery(); return; }
+      if (over) { const f = over.dataset.folder; org.sel.clear(); await moveCards(ids, f === NOF ? null : f); return; }
+      if (reorder) await saveOrder([...$('grid').children].map(t => t.dataset.id));
+    };
+    const up = () => end(true), cancel = () => end(false);
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', cancel);
+  };
+  tile.oncontextmenu = e => { if (matchMedia('(hover:none)').matches) e.preventDefault(); };   // long-press is for dragging
 }
 
 $('q').oninput = () => { org.q = $('q').value.trim(); drawGallery(); };
 $('sort').onchange = () => { org.sort = $('sort').value; ls.set('cv-sort', org.sort); drawGallery(); };
-$('orgBtn').onclick = () => { org.on = !org.on; org.sel.clear(); drawGallery(); };
-$('selAll').onclick = () => { const l = visible(); if (l.length && l.every(c => org.sel.has(c.id))) org.sel.clear(); else l.forEach(c => org.sel.add(c.id)); drawGallery(); };
+$('selClear').onclick = () => { org.sel.clear(); drawGallery(); };
+$('selAll').onclick = () => { visible().forEach(c => org.sel.add(c.id)); drawGallery(); };
 $('moveTo').onchange = async () => {
-  const v = $('moveTo').value; if (!v) return;
-  const f = v === 'new' ? prompt('New folder name:')?.trim() : v === 'none' ? null : v.slice(2);
-  if (v === 'new' && !f) { drawGallery(); return; }
-  await moveCards([...org.sel], f); org.sel.clear(); drawGallery();
+  const f = await folderFromChoice($('moveTo').value);
+  if (f === undefined) { drawGallery(); return; }
+  const ids = [...org.sel]; org.sel.clear(); await moveCards(ids, f);
 };
-$('delSel').onclick = async () => {
-  const n = org.sel.size; if (!n || !confirm(`Delete ${n} card${n > 1 ? 's' : ''}? This can't be undone.`)) return;
-  await db.delMany([...org.sel]); org.sel.clear(); loadGallery();
-};
-$('renFld').onclick = async () => {
-  const old = org.folder, n = prompt('Rename folder:', old)?.trim(); if (!n || n === old) return;
-  ls.set('cv-folders', ls.get('cv-folders', []).filter(f => f !== old).concat(n));
-  const list = cards.filter(c => c.folder === old); list.forEach(c => c.folder = n);
-  await db.putMany(list); org.folder = n; drawGallery();
-};
-$('delFld').onclick = async () => {
-  const old = org.folder, list = cards.filter(c => c.folder === old);
-  if (!confirm(`Remove folder “${old}”? Its ${list.length} card${list.length === 1 ? '' : 's'} stay in All cards.`)) return;
-  ls.set('cv-folders', ls.get('cv-folders', []).filter(f => f !== old));
-  list.forEach(c => c.folder = null); await db.putMany(list); org.folder = ''; drawGallery();
-};
+$('delSel').onclick = () => deleteCards([...org.sel]);
+addEventListener('keydown', e => { if (e.key === 'Escape' && org.sel.size && $('pop').hidden && !$('pageMine').hidden && $('viewer').hidden && !$('ask').open) { org.sel.clear(); drawGallery(); } });
 
 // ---------- 3D viewer ----------
 let viewer = null, shown = null, viewUrls = [];
 const turn = $('turn'), spin = $('spin'), light = $('light');
 function makeViewer() {
-  viewer = createViewer($('gl'), { onTurn: d => { turn.value = d; $('turnV').textContent = d + '°'; }, onWarn: (m, fatal) => { $(fatal ? 'msg' : 'meta').textContent = m; } });
+  viewer = createViewer($('gl'), { onTurn: d => { turn.value = d; $('turnV').textContent = d + '°'; }, onWarn: (m, fatal) => { $(fatal ? 'msg' : 'meta').textContent = m; }, holo: false });
   turn.oninput = () => { viewer.setTurn(+turn.value); $('turnV').textContent = turn.value + '°'; };
   spin.oninput = () => { viewer.setSpin(+spin.value); $('spinV').textContent = +spin.value ? spin.value + '%' : 'Off'; };
   light.oninput = () => { viewer.setLight(+light.value); $('lightV').textContent = light.value + '°'; };
@@ -431,20 +499,20 @@ async function openCard(id) {
 }
 function closeCard() { $('viewer').hidden = true; document.body.classList.remove('viewing'); viewer?.setSpin(0); spin.value = 0; $('spinV').textContent = 'Off'; }
 $('close').onclick = closeCard;
-addEventListener('keydown', e => { if (e.key === 'Escape' && !$('viewer').hidden && !$('editor').open) closeCard(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('viewer').hidden && !$('editor').open && !$('ask').open) closeCard(); });
 $('ren').onclick = async () => {
-  if (!shown) return; const n = prompt('Card name:', shown.name)?.trim(); if (!n || n === shown.name) return;
-  shown.name = n; await db.put(shown); $('name').textContent = n; await loadGallery();
+  if (!shown) return; const c = cards.find(x => x.id === shown.id) || shown;
+  if (await renameCard(c)) { shown.name = c.name; $('name').textContent = c.name; }
 };
 $('vFolder').onchange = async () => {
-  if (!shown) return; const v = $('vFolder').value;
-  const f = v === 'new' ? prompt('New folder name:')?.trim() : v === 'none' ? null : v.slice(2);
-  if (v === 'new' && !f) { folderOptions($('vFolder'), shown.folder ? 'f:' + shown.folder : 'none'); return; }
-  shown.folder = f || null; if (f) saveEmptyFolders(f); await db.put(shown); await loadGallery();
-  folderOptions($('vFolder'), f ? 'f:' + f : 'none');
+  if (!shown) return;
+  const f = await folderFromChoice($('vFolder').value);
+  if (f !== undefined) { const c = cards.find(x => x.id === shown.id) || shown; shown.folder = f; await moveCards([c.id], f); }
+  folderOptions($('vFolder'), shown.folder ? 'f:' + shown.folder : 'none');
 };
 $('del').onclick = async () => {
-  if (!shown || !confirm(`Delete “${shown.name}”?`)) return;
+  if (!shown) return;
+  if (!await ask({ title: `Delete “${shown.name}”?`, text: "This can't be undone.", ok: 'Delete', danger: true })) return;
   await db.del(shown.id); closeCard(); loadGallery();
 };
 

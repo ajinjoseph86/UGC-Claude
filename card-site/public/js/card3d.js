@@ -83,6 +83,7 @@ void main(){
     col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),40.0) * 0.25 * uG * synth;   // tight glint
     // rainbow holo foil, only where the photos showed colours changing with the angle
     float holo = uUseShine > 0.5 ? texture2D(uShine,uv).g * (photos ? 0.5 : 1.0) : 0.0;
+    #ifndef NO_HOLO
     if(holo > 0.01){
       float hp = dot(uv, vec2(1.6,2.3))*1.4 + dot(Rf.xy, vec2(1.7,1.2))*2.2 + dot(L.xy, vec2(0.8,-0.6));
       vec3 rb = 0.5 + 0.5*cos(6.2832*(hp + vec3(0.0,0.33,0.67)));
@@ -91,6 +92,7 @@ void main(){
       float spark = smoothstep(0.93,1.0,n);                      // foil glitter that twinkles as it turns
       col += rb*rb * holo * (0.012 + 0.16*band) * (0.5 + base*1.5) + rb * holo * spark * 0.22 * (0.25 + band);
     }
+    #endif
     col += (base * 0.2 + vec3(0.002)) * max(dot(N,L),0.0) * (1.0-uG);   // soft paper sheen for matte (keeps black ink black)
     col *= 0.85 + 0.3*smoothstep(-0.7,0.7,dot(uv-0.5,kd)*2.0);
   } else if(vObjN.z < -0.5){              // BACK (mirror u so text reads correctly)
@@ -135,7 +137,7 @@ function cardGeometry() {
 }
 
 // Creates a viewer on a canvas. Returns controls used by the page UI.
-export function createViewer(canvas, { onTurn, onWarn } = {}) {
+export function createViewer(canvas, { onTurn, onWarn, holo = true } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, canvas, preserveDrawingBuffer: false });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -172,6 +174,7 @@ export function createViewer(canvas, { onTurn, onWarn } = {}) {
     if (fellBack) onWarn?.('3D view failed in this browser\'s graphics. Try another browser or turn on graphics acceleration.', true);
     useSimple();
   };
+  if (!holo) mat.defines = { ...mat.defines, NO_HOLO: 1 };   // only the real foil from the photos, no made-up rainbow
   const card = new THREE.Mesh(cardGeometry(), mat);
   card.position.y = 0.07;
   card.visible = false;
