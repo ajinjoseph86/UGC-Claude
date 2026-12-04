@@ -13,21 +13,23 @@ export const FINISH = {
 const W = 0.63, H = 0.88, T = 0.006, R = 0.032;
 
 const vert = `
-varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN; varying vec3 vVloc;
+varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN; varying vec3 vVloc; varying vec3 vDL;
+uniform vec3 uKey, uKey0;
 void main(){
   vPos=position; vObjN=normal;
   vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz;
   vec3 e=cameraPosition-w.xyz; mat3 m=mat3(modelMatrix);
   vVloc=vec3(dot(m[0],e),dot(m[1],e),dot(m[2],e));     // eye direction in the card's own frame
+  vec3 dl=uKey-uKey0; vDL=vec3(dot(m[0],dl),dot(m[1],dl),dot(m[2],dl));   // how far the light moved from where the photos had it
   vN=normalize(mat3(modelMatrix)*normal);
   gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 const frag = `
 uniform sampler2D uFront,uBack,uBackMask,uShine,uBackShine; uniform vec2 uSize;
-uniform float uGloss,uUseShine,uUseBackShine; uniform vec3 uKey;
+uniform float uGloss,uUseShine,uUseBackShine; uniform vec3 uKey, uKey0;
 uniform sampler2D uViews; uniform float uViewN, uViewRef; uniform vec2 uViewGrid; uniform vec2 uViewDir[16];
 uniform sampler2D uBViews; uniform float uBViewN, uBViewRef; uniform vec2 uBViewGrid; uniform vec2 uBViewDir[16];
-varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN; varying vec3 vVloc;
+varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN; varying vec3 vVloc; varying vec3 vDL;
 
 vec3 toLin(vec3 c){return pow(c,vec3(2.2));}
 
@@ -72,7 +74,7 @@ void main(){
   if(vObjN.z > 0.5){                      // FRONT
     vec3 base = toLin(texture2D(uFront,uv).rgb);
     bool photos = uViewN > 1.5;
-    if(photos) base = photoLook(uViews, uViewGrid, uViewN, uViewRef, uViewDir, uv, normalize(vVloc).xy, base);
+    if(photos) base = photoLook(uViews, uViewGrid, uViewN, uViewRef, uViewDir, uv, normalize(vVloc).xy + vDL.xy*0.5, base);
     // shine map from the card's own photos (per spot), otherwise one finish for the whole card
     float uG = uUseShine > 0.5 ? mix(0.12, 1.0, texture2D(uShine,uv).r) : uGloss;
     col = base*diff;
@@ -101,7 +103,7 @@ void main(){
     vec3 base = toLin(texture2D(uBack,buv).rgb);
     bool bphotos = uBViewN > 1.5;
     vec3 Vl = normalize(vVloc);
-    if(bphotos) base = photoLook(uBViews, uBViewGrid, uBViewN, uBViewRef, uBViewDir, buv, vec2(-Vl.x, Vl.y), base);
+    if(bphotos) base = photoLook(uBViews, uBViewGrid, uBViewN, uBViewRef, uBViewDir, buv, vec2(-Vl.x, Vl.y) + vec2(-vDL.x, vDL.y)*0.5, base);
     float bsynth = bphotos ? 0.3 : 1.0;
     float m = texture2D(uBackMask,buv).r;
     vec2 e = vec2(1.0/900.0,1.0/1257.0)*2.0;
@@ -156,7 +158,7 @@ export function createViewer(canvas, { onTurn } = {}) {
     uniforms: {
       uFront: { value: null }, uBack: { value: null }, uBackMask: { value: null }, uShine: { value: blank }, uBackShine: { value: blank },
       uSize: { value: new THREE.Vector2(W, H) }, uGloss: { value: 1 }, uUseShine: { value: 0 }, uUseBackShine: { value: 0 },
-      uKey: { value: new THREE.Vector3() },
+      uKey: { value: new THREE.Vector3() }, uKey0: { value: new THREE.Vector3() },
       uViews: { value: blank }, uViewN: { value: 0 }, uViewRef: { value: 0 }, uViewGrid: { value: new THREE.Vector2(1, 1) },
       uViewDir: { value: Array.from({ length: 16 }, () => new THREE.Vector2()) },
       uBViews: { value: blank }, uBViewN: { value: 0 }, uBViewRef: { value: 0 }, uBViewGrid: { value: new THREE.Vector2(1, 1) },
@@ -244,6 +246,6 @@ export function createViewer(canvas, { onTurn } = {}) {
     flip() { tFlip += Math.PI; },
     reset() { tX = 0; tY = rotY + wrap(-rotY); tFlip = Math.round(tFlip / (2 * Math.PI)) * 2 * Math.PI; camDist = 2.35; spin = 0; },
   };
-  api.setLight(320);
+  api.setLight(320); mat.uniforms.uKey0.value.copy(mat.uniforms.uKey.value);   // the photos' lamp = the default light
   return api;
 }

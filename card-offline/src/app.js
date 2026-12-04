@@ -85,7 +85,7 @@ function removeBtn(fn) {
 function photoTile(side, i) {
   const s = slots[side][i];
   if (!s) {
-    const el = tile(i ? '+ Angled photo<small>optional</small>' : '+ Straight photo');
+    const el = tile(['+ Photo 1<small>straight down</small>', '+ Photo 2<small>from the left</small>', '+ Photo 3<small>from the right</small>'][i]);
     el.prepend(pickFiles('image/*', true, files => {
       // several photos chosen at once fill the empty photo slots in order
       files = files.filter(f => f.type.startsWith('image/'));
@@ -106,7 +106,7 @@ function photoTile(side, i) {
 function videoTile(side) {
   const v = videos[side];
   if (!v) {
-    const el = tile('+ Video<small>slowly tilt the card</small>', 'vid');
+    const el = tile('+ Video<small>optional · slowly tilt the card</small>', 'vid');
     el.prepend(pickFiles('video/*', false, files => files[0] && fillVideo(side, files[0])));
     return el;
   }
@@ -119,11 +119,11 @@ function videoTile(side) {
 }
 function drawSlots() {
   for (const side of ['front', 'back'])
-    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(photoTile(side, 0), videoTile(side), photoTile(side, 1), photoTile(side, 2));
+    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(photoTile(side, 0), photoTile(side, 1), photoTile(side, 2), videoTile(side));
   const busy = [...slots.front, ...slots.back, videos.front, videos.back].some(s => s?.busy);
   const hasFront = slots.front.some(Boolean) || videos.front;
   $('save').disabled = saving || busy || !hasFront || !$('cname').value.trim();
-  if (!saving) setStatus(err || (!hasFront ? 'Add a front photo or video.' : !$('cname').value.trim() ? 'Type a name.' : busy ? 'Reading…' : ''));
+  if (!saving) setStatus(err || (!hasFront ? 'Add the front photos.' : !$('cname').value.trim() ? 'Type a name.' : busy ? 'Reading…' : ''));
 }
 const setStatus = t => $('status').textContent = t;
 $('cname').oninput = drawSlots;
@@ -177,7 +177,7 @@ $('save').onclick = async () => {
     const own = bk && !bk.standard;
     const rec = {
       id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), created_at: Date.now(),
-      name: $('cname').value.trim(), number: $('cnum').value.trim(),
+      name: $('cname').value.trim(),
       finish: fr.shine ? (fr.shine.strength > SHINY ? 'gloss' : 'matte') : 'gloss',
       front: await toBlob(fr.full, 0.88), thumb: await toBlob(scaled(fr.full, THW, THH), 0.8),
       shine: fr.shine ? await toBlob(fr.shine.canvas, 0.9) : null,
@@ -190,7 +190,7 @@ $('save').onclick = async () => {
     await db.put(rec);
     for (const s of [...slots.front, ...slots.back, videos.front, videos.back]) if (s?.url) URL.revokeObjectURL(s.url);
     slots.front = [null, null, null]; slots.back = [null, null, null]; videos.front = videos.back = null;
-    $('cname').value = ''; $('cnum').value = '';
+    $('cname').value = '';
     saving = false; drawSlots(); setStatus('');
     await loadGallery(); showTab('mine');
   } catch (e) { saving = false; err = 'Could not save: ' + e.message; drawSlots(); }
@@ -252,9 +252,7 @@ function drawGallery() {
     const a = document.createElement('a'); a.className = 'tile'; a.href = '#'; a.onclick = e => { e.preventDefault(); openCard(c.id); };
     const img = new Image(240, 335); img.alt = c.name; img.src = URL.createObjectURL(c.thumb); thumbUrls.push(img.src);
     const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = c.name;
-    const meta = document.createElement('div'); meta.className = 'meta';
-    meta.textContent = c.number;
-    a.append(img, nm, meta); return a;
+    a.append(img, nm); return a;
   }));
   $('count').textContent = cards.length ? `(${cards.length})` : '';
   $('empty').hidden = !!list.length;
@@ -279,7 +277,7 @@ async function openCard(id) {
   const url = b => { if (!b) return null; const u = URL.createObjectURL(b); viewUrls.push(u); return u; };
   $('viewer').hidden = false; document.body.classList.add('viewing'); document.body.dataset.ready = '';
   $('name').textContent = c.name; $('msg').textContent = '';
-  $('meta').textContent = c.number || '';
+  $('meta').textContent = '';
   try {
     await viewer.show({ front: url(c.front), finish: c.finish, shine: url(c.shine),
       back: url(c.back) || BACK, backMask: url(c.backmask) || BACKMASK, backShine: c.back ? url(c.backshine) : null,
