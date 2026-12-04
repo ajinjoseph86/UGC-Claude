@@ -537,3 +537,77 @@ export function shineMap(main,angled){
   let covered=0; for(let i=0;i<N;i++) if(w[i]>0.5) covered++;
   return {canvas:c, strength:g, coverage:covered/N, typical:fill, holo:holoAmt};
 }
+
+// ---------- view set: the card's real look from each photo's angle ----------
+// Which way the camera looked from, read off the perspective: the edge nearer the camera looks longer.
+// Returns roughly sin(tilt) toward the camera side: x < 0 = shot from the left, y > 0 = from the top.
+export function viewDir(c){
+  const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const t=d(c[0],c[1]), r=d(c[1],c[2]), b=d(c[2],c[3]), l=d(c[3],c[0]);
+  const ax=(r-l)/(r+l), ay=(t-b)/(t+b), k=3, cl=v=>Math.max(-0.8,Math.min(0.8,v*k));
+  return [cl(ax), cl(ay)];
+}
+// main + angled straightened shots (AW x AH canvases) -> one atlas image, exposure matched to the main shot,
+// plus each shot's view direction. The viewer blends them by the angle the card is seen from.
+// Line a shot up with the main shot: corner detection is a few pixels off and cards bend a little.
+// Find the best small shift for each block (on contrast-normalised brightness, so glare matters less),
+// smooth the shifts, then resample the shot.
+export function alignTo(main, shot){
+  const L=c=>{ const d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data, o=new Float32Array(AW*AH);
+    for(let i=0;i<o.length;i++) o[i]=d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114; return o; };
+  const A=L(main), B=L(shot), BS=48, S=8, gx=Math.ceil(AW/BS), gy=Math.ceil(AH/BS);
+  const fx=new Float32Array(gx*gy), fy=new Float32Array(gx*gy), conf=new Float32Array(gx*gy);
+  for(let by=0;by<gy;by++) for(let bx=0;bx<gx;bx++){
+    const x0=Math.max(S,bx*BS), y0=Math.max(S,by*BS), x1=Math.min(AW-S,bx*BS+BS), y1=Math.min(AH-S,by*BS+BS);
+    let ma=0,n=0; for(let y=y0;y<y1;y+=2) for(let x=x0;x<x1;x+=2){ ma+=A[y*AW+x]; n++; } ma/=n;
+    let va=0; for(let y=y0;y<y1;y+=2) for(let x=x0;x<x1;x+=2){ const v=A[y*AW+x]-ma; va+=v*v; }
+    if(va/n<30) continue;                                        // flat block: nothing to line up
+    let best=-2, bdx=0, bdy=0, second=-2;
+    for(let dy=-S;dy<=S;dy++) for(let dx=-S;dx<=S;dx++){
+      let mb=0; for(let y=y0;y<y1;y+=2) for(let x=x0;x<x1;x+=2) mb+=B[(y+dy)*AW+x+dx]; mb/=n;
+      let sab=0,sbb=0; for(let y=y0;y<y1;y+=2) for(let x=x0;x<x1;x+=2){ const a=A[y*AW+x]-ma, b=B[(y+dy)*AW+x+dx]-mb; sab+=a*b; sbb+=b*b; }
+      const r=sab/Math.sqrt(va*sbb+1e-6);
+      if(r>best){ second=best; best=r; bdx=dx; bdy=dy; } else if(r>second) second=r;
+    }
+    if(best<0.5) continue;
+    const k=by*gx+bx; fx[k]=bdx; fy[k]=bdy; conf[k]=best;
+  }
+  // smooth the shift field: confidence-weighted average of neighbours (fills flat blocks too)
+  const sx=new Float32Array(gx*gy), sy=new Float32Array(gx*gy);
+  for(let by=0;by<gy;by++) for(let bx=0;bx<gx;bx++){ let wx=0,wy=0,ws=0;
+    for(let j=-2;j<=2;j++) for(let i=-2;i<=2;i++){ const X=bx+i, Y=by+j; if(X<0||Y<0||X>=gx||Y>=gy) continue;
+      const w=conf[Y*gx+X]*Math.exp(-(i*i+j*j)/2); wx+=w*fx[Y*gx+X]; wy+=w*fy[Y*gx+X]; ws+=w; }
+    sx[by*gx+bx]=ws>0?wx/ws:0; sy[by*gx+bx]=ws>0?wy/ws:0; }
+  const sd=shot.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
+  const out=document.createElement('canvas'); out.width=AW; out.height=AH;
+  const oc=out.getContext('2d'), img=oc.createImageData(AW,AH), od=img.data;
+  const field=(F,x,y)=>{ const u=Math.min(gx-1,Math.max(0,x/BS-0.5)), v=Math.min(gy-1,Math.max(0,y/BS-0.5)), i=Math.floor(u), j=Math.floor(v),
+    i1=Math.min(gx-1,i+1), j1=Math.min(gy-1,j+1), a=u-i, b=v-j;
+    return (F[j*gx+i]*(1-a)+F[j*gx+i1]*a)*(1-b)+(F[j1*gx+i]*(1-a)+F[j1*gx+i1]*a)*b; };
+  for(let y=0;y<AH;y++) for(let x=0;x<AW;x++){
+    const X=Math.min(AW-1.001,Math.max(0,x+field(sx,x,y))), Y=Math.min(AH-1.001,Math.max(0,y+field(sy,x,y)));
+    const i=Math.floor(X), j=Math.floor(Y), a=X-i, b=Y-j, o=(y*AW+x)*4;
+    for(let ch=0;ch<3;ch++){ const p=(j*AW+i)*4+ch;
+      od[o+ch]=(sd[p]*(1-a)+sd[p+4]*a)*(1-b)+(sd[p+AW*4]*(1-a)+sd[p+AW*4+4]*a)*b; }
+    od[o+3]=255;
+  }
+  oc.putImageData(img,0,0); return out;
+}
+export function viewSet(main, others){
+  others=others.map(o=>({...o, can:alignTo(main,o.can)}));
+  const shots=[{can:main,dir:[0,0]},...others], n=shots.length, cols=Math.min(n,4), rows=Math.ceil(n/cols);
+  const atlas=document.createElement('canvas'); atlas.width=AW*cols; atlas.height=AH*rows;
+  const ctx=atlas.getContext('2d');
+  const md=main.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
+  shots.forEach((s,i)=>{
+    const img=s.can.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH), d=img.data;
+    if(i){   // phones change exposure between shots: match each colour to the main shot, ignoring glare
+      for(let ch=0;ch<3;ch++){ const rs=[];
+        for(let p=0;p<d.length;p+=4*7){ const a=md[p+ch], v=d[p+ch]; if(a>20&&a<230&&v>20&&v<230) rs.push(a/v); }
+        const k=Math.min(1.6,Math.max(0.6,quantile(rs,0.5)||1));
+        for(let p=ch;p<d.length;p+=4) d[p]=Math.min(255,d[p]*k); }
+    }
+    ctx.putImageData(img,(i%cols)*AW,Math.floor(i/cols)*AH);
+  });
+  return { canvas:atlas, dirs:shots.map(s=>s.dir), cols, rows };
+}

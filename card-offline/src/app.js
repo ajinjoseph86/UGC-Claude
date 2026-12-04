@@ -1,5 +1,5 @@
 // Offline card viewer: everything runs in this one file. Cards are kept in this browser (IndexedDB).
-import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
+import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, viewSet, viewDir, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
 import { createViewer } from '../../card-site/public/js/card3d.js';
 import BACK from '../../card-site/public/assets/back.jpg';
 import BACKMASK from '../../card-site/public/assets/backmask.jpg';
@@ -103,8 +103,11 @@ async function buildSide(list) {
   }
   const full = warp(await loadPhoto(main.file), main.corners, TW, TH);
   let shine = null;
-  if (list.length >= 2) shine = shineMap(main.small, list.filter((_, i) => i !== mi).map(s => s.small));
-  return { full, shine };
+  const others = list.filter((_, i) => i !== mi);
+  if (list.length >= 2) shine = shineMap(main.small, others.map(s => s.small));
+  // the real photos, for showing the card as it looked from each angle
+  const views = list.length >= 2 ? viewSet(main.small, others.map(s => ({ can: s.small, dir: viewDir(s.corners) }))) : null;
+  return { full, shine, views };
 }
 $('save').onclick = async () => {
   saving = true; $('save').disabled = true; setStatus('Making the 3D card…');
@@ -118,6 +121,7 @@ $('save').onclick = async () => {
       finish: fr.shine ? (fr.shine.strength > SHINY ? 'gloss' : 'matte') : 'gloss',
       front: await toBlob(fr.full, 0.88), thumb: await toBlob(scaled(fr.full, THW, THH), 0.8),
       shine: fr.shine ? await toBlob(fr.shine.canvas, 0.9) : null,
+      views: fr.views ? await toBlob(fr.views.canvas, 0.9) : null, viewDirs: fr.views?.dirs || null, viewGrid: fr.views ? [fr.views.cols, fr.views.rows] : null,
       back: bk ? await toBlob(bk.full, 0.88) : null, backmask: bk ? await toBlob(backMaskFrom(bk.full), 0.85) : null,
       backshine: bk?.shine ? await toBlob(bk.shine.canvas, 0.9) : null,
     };
@@ -215,7 +219,8 @@ async function openCard(id) {
   $('meta').textContent = c.number || '';
   try {
     await viewer.show({ front: url(c.front), finish: c.finish, shine: url(c.shine),
-      back: url(c.back) || BACK, backMask: url(c.backmask) || BACKMASK, backShine: c.back ? url(c.backshine) : null });
+      back: url(c.back) || BACK, backMask: url(c.backmask) || BACKMASK, backShine: c.back ? url(c.backshine) : null,
+      views: url(c.views), viewDirs: c.viewDirs, viewGrid: c.viewGrid });
     document.body.dataset.ready = '1';
   } catch (e) { $('msg').textContent = e.message; document.body.dataset.ready = 'error'; }
 }

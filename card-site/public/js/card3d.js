@@ -13,17 +13,20 @@ export const FINISH = {
 const W = 0.63, H = 0.88, T = 0.006, R = 0.032;
 
 const vert = `
-varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN;
+varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN; varying vec3 vVloc;
 void main(){
   vPos=position; vObjN=normal;
   vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz;
+  vec3 e=cameraPosition-w.xyz; mat3 m=mat3(modelMatrix);
+  vVloc=vec3(dot(m[0],e),dot(m[1],e),dot(m[2],e));     // eye direction in the card's own frame
   vN=normalize(mat3(modelMatrix)*normal);
   gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 const frag = `
 uniform sampler2D uFront,uBack,uBackMask,uShine,uBackShine; uniform vec2 uSize;
 uniform float uGloss,uUseShine,uUseBackShine; uniform vec3 uKey;
-varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN;
+uniform sampler2D uViews; uniform float uViewN; uniform vec2 uViewGrid; uniform vec2 uViewDir[16];
+varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN; varying vec3 vVloc;
 
 vec3 toLin(vec3 c){return pow(c,vec3(2.2));}
 
@@ -34,6 +37,23 @@ vec3 env(vec3 r){
   vec3 fill = normalize(vec3(-uKey.x,-uKey.y*0.3,0.7));
   c += vec3(0.75,0.85,1.0)*1.4*pow(max(dot(r,fill),0.0),55.0);
   return c;
+}
+
+vec3 viewTex(float i, vec2 uv){          // one straightened photo out of the atlas
+  vec2 cell = vec2(mod(i,uViewGrid.x), floor(i/uViewGrid.x));
+  vec2 q = clamp(uv, 0.004, 0.996);
+  return toLin(texture2D(uViews, vec2((cell.x+q.x)/uViewGrid.x, 1.0-(cell.y+1.0-q.y)/uViewGrid.y)).rgb);
+}
+// the card as the photos saw it from this angle: blend the shots taken from the nearest directions
+vec3 photoLook(vec2 uv, vec3 base){
+  vec2 t = normalize(vVloc).xy;
+  float dmin = 1e9;
+  for(int i=0;i<16;i++){ if(float(i)>=uViewN) break; vec2 d=uViewDir[i]-t; dmin=min(dmin,dot(d,d)); }
+  vec3 acc = vec3(0.0); float ws = 0.0;
+  for(int i=0;i<16;i++){ if(float(i)>=uViewN) break; vec2 d=uViewDir[i]-t;
+    float w = exp(-(dot(d,d)-dmin)/0.03); acc += w*viewTex(float(i),uv); ws += w; }
+  // sharp main photo + how this angle differs from it (glare, foil colours)
+  return max(base + acc/ws - viewTex(0.0,uv), vec3(0.0));
 }
 
 void main(){
@@ -51,17 +71,21 @@ void main(){
   vec3 col;
   if(vObjN.z > 0.5){                      // FRONT
     vec3 base = toLin(texture2D(uFront,uv).rgb);
+    bool photos = uViewN > 1.5;
+    if(photos) base = photoLook(uv, base);
     // shine map from the card's own photos (per spot), otherwise one finish for the whole card
     float uG = uUseShine > 0.5 ? mix(0.12, 1.0, texture2D(uShine,uv).r) : uGloss;
     col = base*diff;
     float bx = (dot(Rf.xy,kd) - 0.35)*2.4 + dot(uv-0.5,kd)*0.9;
     float band = exp(-bx*bx*6.0);
     // sheen where the light lines up: mostly lifts the card's own colours, only a little white
-    col += band * base * 0.5 * uG;
+    // with real photos the glare is already in the picture: only a faint moving sheen on top
+    float synth = photos ? 0.25 : 1.0;
+    col += band * base * 0.5 * uG * synth;
     col += env(Rf) * (fres * 0.9 + 0.02) * mix(0.25, 1.0, uG);
-    col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),40.0) * 0.25 * uG;   // tight glint
+    col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),40.0) * 0.25 * uG * synth;   // tight glint
     // rainbow holo foil, only where the photos showed colours changing with the angle
-    float holo = uUseShine > 0.5 ? texture2D(uShine,uv).g : 0.0;
+    float holo = uUseShine > 0.5 && !photos ? texture2D(uShine,uv).g : 0.0;
     if(holo > 0.01){
       float hp = dot(uv, vec2(1.6,2.3))*1.4 + dot(Rf.xy, vec2(1.7,1.2))*2.2 + dot(L.xy, vec2(0.8,-0.6));
       vec3 rb = 0.5 + 0.5*cos(6.2832*(hp + vec3(0.0,0.33,0.67)));
@@ -129,6 +153,8 @@ export function createViewer(canvas, { onTurn } = {}) {
       uFront: { value: null }, uBack: { value: null }, uBackMask: { value: null }, uShine: { value: blank }, uBackShine: { value: blank },
       uSize: { value: new THREE.Vector2(W, H) }, uGloss: { value: 1 }, uUseShine: { value: 0 }, uUseBackShine: { value: 0 },
       uKey: { value: new THREE.Vector3() },
+      uViews: { value: blank }, uViewN: { value: 0 }, uViewGrid: { value: new THREE.Vector2(1, 1) },
+      uViewDir: { value: Array.from({ length: 16 }, () => new THREE.Vector2()) },
     },
   });
   const card = new THREE.Mesh(cardGeometry(), mat);
@@ -175,13 +201,22 @@ export function createViewer(canvas, { onTurn } = {}) {
   const api = {
     async show(c) {
       const seq = ++loadSeq;
-      const [f, b, bm, sh, bs] = await Promise.all([tex(c.front), tex(c.back || STANDARD_BACK), tex(c.backMask || STANDARD_BACKMASK, false),
-        c.shine ? tex(c.shine, false) : blank, c.back && c.backShine ? tex(c.backShine, false) : blank]);
-      const got = { uFront: f, uBack: b, uBackMask: bm, uShine: sh, uBackShine: bs };
+      const [f, b, bm, sh, bs, views] = await Promise.all([tex(c.front), tex(c.back || STANDARD_BACK), tex(c.backMask || STANDARD_BACKMASK, false),
+        c.shine ? tex(c.shine, false) : blank, c.back && c.backShine ? tex(c.backShine, false) : blank,
+        c.views && c.viewDirs?.length > 1 ? tex(c.views) : blank]);
+      const got = { uFront: f, uBack: b, uBackMask: bm, uShine: sh, uBackShine: bs, uViews: views };
       if (seq !== loadSeq) { for (const t of Object.values(got)) if (t !== blank) t.dispose(); return; }
       for (const [k, t] of Object.entries(got)) { const old = mat.uniforms[k].value; if (old && old !== blank) old.dispose(); mat.uniforms[k].value = t; }
       mat.uniforms.uUseShine.value = sh !== blank ? 1 : 0;
       mat.uniforms.uUseBackShine.value = bs !== blank ? 1 : 0;
+      // real photos from several angles: the viewer shows what the camera saw from the nearest angle
+      if (views !== blank) {
+        views.generateMipmaps = false; views.minFilter = THREE.LinearFilter; views.needsUpdate = true;   // no bleeding between atlas cells
+        const g = c.viewGrid || [Math.min(c.viewDirs.length, 4), Math.ceil(c.viewDirs.length / 4)];
+        mat.uniforms.uViewGrid.value.set(g[0], g[1]);
+        c.viewDirs.slice(0, 16).forEach((d, i) => mat.uniforms.uViewDir.value[i].set(d[0], d[1]));
+      }
+      mat.uniforms.uViewN.value = views !== blank ? Math.min(16, c.viewDirs.length) : 0;
       api.setFinish(c.finish);
       tFlip = Math.round(tFlip / (2 * Math.PI)) * 2 * Math.PI;
       card.visible = true;
