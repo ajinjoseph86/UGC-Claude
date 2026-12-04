@@ -6,7 +6,7 @@ const TOKEN = process.env.ADMIN_TOKEN;
 if (!TOKEN) { console.error('Set ADMIN_TOKEN'); process.exit(1); }
 const dir = new URL('./seed/', import.meta.url);
 const cards = [
-  { file: 'geed', meta: { name: 'Ultraman Geed — Galaxy Rising', character: 'Ultraman Geed', rarity: 'RRR', finish: 'holo' } },
+  { file: 'geed', meta: { name: 'Ultraman Geed — Galaxy Rising', character: 'Ultraman Geed', rarity: 'RRR', finish: 'gloss' } },
   { file: 'zero', meta: { name: 'Ultraman Zero — Wide Zero Shot', character: 'Ultraman Zero', rarity: 'C', finish: 'gloss' } },
 ];
 for (const c of cards) {

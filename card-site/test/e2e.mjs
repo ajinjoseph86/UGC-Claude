@@ -66,8 +66,10 @@ await step('gallery search, filters and shareable URL', async () => {
   assert.match(await page.locator('.tile .nm').textContent(), /Zero/);
   assert.match(page.url(), /q=zero/);
   await page.fill('#q', '');
-  await page.selectOption('#finish', 'holo');
-  await page.waitForFunction(() => document.querySelectorAll('.tile').length === 1 && /Geed/.test(document.querySelector('.tile .nm').textContent));
+  await page.selectOption('#finish', 'gloss');
+  await page.waitForFunction(() => document.querySelectorAll('.tile').length === 2);
+  await page.selectOption('#finish', 'matte');
+  await page.locator('#empty:not([hidden])').waitFor();
   await page.selectOption('#finish', '');
   assert.ok((await page.locator('#rarity option').allTextContents()).includes('RRR (1)'));
   await page.selectOption('#rarity', 'C');
@@ -84,7 +86,7 @@ await step('card page renders the 3D card', async () => {
   await page.locator('.tile', { hasText: 'Geed' }).click();
   await page.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 30000 });
   assert.equal(await page.title(), 'Ultraman Geed — Galaxy Rising');
-  assert.match(await page.locator('#meta').textContent(), /RRR · Holo foil/);
+  assert.match(await page.locator('#meta').textContent(), /RRR · Reflection/);
   await page.waitForTimeout(1200);
   const s = await canvasStats(page);
   assert.ok(s.mean > 30 && s.sd > 15, `card area looks blank (mean ${s.mean.toFixed(1)}, spread ${s.sd.toFixed(1)})`);
@@ -154,14 +156,14 @@ await step('corner editor: drag a corner and save', async () => {
   assert.equal(await q2.locator('.chip').textContent(), 'Card found');
   await q2.locator('.m-name').fill('Ultraman Zero');
   await q2.locator('.m-finish').selectOption('gloss');
-  await admin.locator('.qi').nth(0).locator('.m-finish').selectOption('holo');
+  await admin.locator('.qi').nth(0).locator('.m-finish').selectOption('matte');
   assert.equal(await admin.locator('#uploadAll').textContent(), 'Upload 2 cards');
 });
 await step('batch upload saves both cards', async () => {
   await admin.click('#uploadAll');
   await admin.locator('#qStatus', { hasText: 'Uploaded 2 cards.' }).waitFor({ timeout: 30000 });
   const d = (await api('/api/cards?q=BP01-012')).body;
-  assert.equal(d.total, 1); assert.equal(d.cards[0].finish, 'holo'); assert.equal(d.cards[0].back, null);
+  assert.equal(d.total, 1); assert.equal(d.cards[0].finish, 'matte'); assert.equal(d.cards[0].back, null);
   assert.equal((await api('/api/cards')).body.total, 4);
   const img = await fetch(SITE + d.cards[0].front); assert.equal(img.status, 200);
   const bytes = (await img.arrayBuffer()).byteLength; assert.ok(bytes > 50000 && bytes < 1500000, 'front size ' + bytes);
@@ -208,8 +210,8 @@ await step('scale: 2,000 cards — paging, search and infinite scroll', async ()
   const keys = (await api('/api/cards?q=Wide')).body.cards[0];
   const tk = keys.thumb.replace('/img/', ''), fk = keys.front.replace('/img/', '');
   let sql = '';
-  const fins = ['gloss', 'holo', 'light', 'matte'], rar = ['C', 'U', 'R', 'RR', 'RRR'];
-  for (let i = 0; i < 2000; i++) sql += `INSERT INTO cards VALUES ('bulk-${i}','Bulk Card ${i}','BLK-${String(i).padStart(4, '0')}','BLK','Ultraman Test','${rar[i % 5]}','${fins[i % 4]}','${fk}','${tk}',NULL,NULL,${1700000000000 + i});\n`;
+  const fins = ['gloss', 'matte'], rar = ['C', 'U', 'R', 'RR', 'RRR'];
+  for (let i = 0; i < 2000; i++) sql += `INSERT INTO cards VALUES ('bulk-${i}','Bulk Card ${i}','BLK-${String(i).padStart(4, '0')}','BLK','Ultraman Test','${rar[i % 5]}','${fins[i % 2]}','${fk}','${tk}',NULL,NULL,${1700000000000 + i});\n`;
   writeFileSync(OUT + 'bulk.sql', sql);
   sh(`npx wrangler d1 execute cards-db --local --file test/out/bulk.sql`);
   let t = Date.now(); const all = (await api('/api/cards?limit=48')).body; const tList = Date.now() - t;

@@ -3,7 +3,7 @@
 A shared online collection of 3D trading cards, built to hold 1,000–10,000 cards.
 
 - **Gallery** (`/`): thumbnail grid with search (name, number, character, set), rarity and finish filters, sorting, and infinite scroll. Filtered views have their own URL, so they can be shared.
-- **Card page** (`/card.html?id=…`): the 3D card with Turn, Auto-rotate and Light sliders, plus Flip, Sway, Foil and Reset. Finishes: Matte, Gloss, Light foil, Holo foil.
+- **Card page** (`/card.html?id=…`): the 3D card with Turn, Auto-rotate and Light sliders, plus Flip, Sway and Reset. Two finishes: Matte (no shine) and Reflection (glossy coat with glare).
 - **Admin** (`/admin.html`, needs the admin token):
   - Batch upload: drop many photos and each card is found and straightened in the browser.
   - Low-confidence photos are flagged "Check corners".

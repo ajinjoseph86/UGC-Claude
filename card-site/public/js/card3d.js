@@ -1,15 +1,13 @@
-// 3D card renderer: a thin rounded slab with a custom shader for foil, gloss and glare.
+// 3D card renderer: a thin rounded slab with a custom shader for gloss reflections and glare.
 import * as THREE from './three.module.js';
 
 export const STANDARD_BACK = '/assets/back.jpg';
 export const STANDARD_BACKMASK = '/assets/backmask.jpg';
 
-// finish -> shader settings: foil strength, foil only on bright areas, gloss coat strength
+// finish -> strength of the shiny coat (reflections and glare)
 export const FINISH = {
-  matte: { holo: 0.0, mask: 0, gloss: 0.12, label: 'Matte' },
-  gloss: { holo: 0.0, mask: 0, gloss: 1.0, label: 'Gloss' },
-  light: { holo: 1.0, mask: 1, gloss: 1.0, label: 'Light foil' },
-  holo:  { holo: 1.0, mask: 0, gloss: 1.0, label: 'Holo foil' },
+  matte: { gloss: 0.12, label: 'Matte' },
+  gloss: { gloss: 1.0, label: 'Reflection' },
 };
 
 const W = 0.63, H = 0.88, T = 0.006, R = 0.032;
@@ -24,11 +22,9 @@ void main(){
 }`;
 const frag = `
 uniform sampler2D uFront,uBack,uBackMask; uniform vec2 uSize;
-uniform float uHolo,uFoilOn,uFoilMask,uGloss; uniform vec3 uKey;
+uniform float uGloss; uniform vec3 uKey;
 varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN;
 
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-vec3 hue(float h){return clamp(abs(mod(h*6.0+vec3(0,4,2),6.0)-3.0)-1.0,0.0,1.0);}
 vec3 toLin(vec3 c){return pow(c,vec3(2.2));}
 
 vec3 env(vec3 r){
@@ -54,22 +50,10 @@ void main(){
   vec3 col;
   if(vObjN.z > 0.5){                      // FRONT
     vec3 base = toLin(texture2D(uFront,uv).rgb);
-    float lum = dot(base,vec3(0.3,0.59,0.11));
-    float area = mix(smoothstep(0.015,0.25,lum), smoothstep(0.12,0.45,lum), uFoilMask);
-    float foil = uHolo*uFoilOn*area;
-    float h = dot(Rf.xy,vec2(1.6,1.1)) + dot(L.xy,vec2(0.8,0.5)) + uv.x*0.9 + uv.y*1.4;
-    vec3 rb = hue(fract(h));
-    float lines = 0.5+0.5*sin(uv.y*900.0 + Rf.x*30.0);
-    float facing = 0.55 + 0.45*max(dot(Rf,L),0.0);
-    vec2 cell = floor(uv*vec2(220.0,300.0));
-    vec3 fn = normalize(N + 0.35*(vec3(hash(cell),hash(cell+7.3),0.0)-0.5));
-    float sp = pow(max(dot(reflect(-V,fn),L),0.0),400.0)*step(0.55,hash(cell+3.1));
     col = base*diff;
-    col += foil * rb * (0.22 + 0.25*lines) * facing * (0.4+lum);
-    col += foil * sp * hue(hash(cell+1.7)) * 2.5;
     float bx = (dot(Rf.xy,kd) - 0.35)*2.4 + dot(uv-0.5,kd)*0.9;
     float band = exp(-bx*bx*6.0);
-    col += band * mix(vec3(0.5)*uGloss, rb*1.2, foil) * (0.25 + 0.35*foil);
+    col += band * vec3(0.5) * 0.25 * uGloss;                 // sheen band where the light lines up
     col += (env(Rf) * fres * 0.9 + env(Rf) * 0.06) * mix(0.25, 1.0, uGloss);
     col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),24.0) * 0.35 * uGloss;
     col += vec3(0.05) * max(dot(N,L),0.0) * (1.0-uGloss);     // soft paper sheen for matte
@@ -128,8 +112,7 @@ export function createViewer(canvas, { onTurn } = {}) {
     vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide,
     uniforms: {
       uFront: { value: null }, uBack: { value: null }, uBackMask: { value: null },
-      uSize: { value: new THREE.Vector2(W, H) }, uHolo: { value: 0 }, uFoilOn: { value: 1 },
-      uFoilMask: { value: 0 }, uGloss: { value: 1 }, uKey: { value: new THREE.Vector3() },
+      uSize: { value: new THREE.Vector2(W, H) }, uGloss: { value: 1 }, uKey: { value: new THREE.Vector3() },
     },
   });
   const card = new THREE.Mesh(cardGeometry(), mat);
@@ -186,13 +169,12 @@ export function createViewer(canvas, { onTurn } = {}) {
     },
     setFinish(name) {
       const f = FINISH[name] || FINISH.gloss;
-      mat.uniforms.uHolo.value = f.holo; mat.uniforms.uFoilMask.value = f.mask; mat.uniforms.uGloss.value = f.gloss;
+      mat.uniforms.uGloss.value = f.gloss;
     },
     setLight(deg) { const a = deg * Math.PI / 180; mat.uniforms.uKey.value.set(Math.sin(a) * 0.85, Math.cos(a) * 0.85, 0.52).normalize(); },
     setTurn(deg) { tY = rotY + wrap(deg * Math.PI / 180 - rotY); },
     setSpin(pct) { spin = pct / 100 * 2.5; },
     setSway(on) { sway = on; },
-    setFoil(on) { mat.uniforms.uFoilOn.value = on ? 1 : 0; },
     flip() { tFlip += Math.PI; },
     reset() { tX = 0; tY = rotY + wrap(-rotY); tFlip = Math.round(tFlip / (2 * Math.PI)) * 2 * Math.PI; camDist = 2.35; spin = 0; },
   };

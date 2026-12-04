@@ -8,7 +8,6 @@ spin.oninput = () => { v.setSpin(+spin.value); $('spinV').textContent = +spin.va
 light.oninput = () => { v.setLight(+light.value); $('lightV').textContent = light.value + '°'; };
 const toggle = (id, fn) => { const b = $(id); b.onclick = () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); fn(on); }; };
 toggle('sway', on => v.setSway(on));
-toggle('foil', on => v.setFoil(on));
 $('flip').onclick = () => v.flip();
 $('reset').onclick = () => { v.reset(); spin.value = 0; spin.oninput(); turn.value = 0; $('turnV').textContent = '0°'; light.value = 320; light.oninput(); };
 if (document.referrer && new URL(document.referrer).origin === location.origin && new URL(document.referrer).pathname === '/') $('backLink').href = document.referrer;

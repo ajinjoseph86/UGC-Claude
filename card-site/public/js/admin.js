@@ -1,6 +1,6 @@
 import { loadPhoto, detectCorners, findCard, warp, backMaskFrom, toBlob, scaled, TW, TH, THW, THH } from './process.js';
 const $ = id => document.getElementById(id);
-const FIN = { gloss: 'Gloss', holo: 'Holo foil', light: 'Light foil', matte: 'Matte' };
+const FIN = { gloss: 'Reflection', matte: 'Matte' };
 const finishSelect = v => { const s = document.createElement('select'); for (const k in FIN) s.add(new Option(FIN[k], k)); s.value = v; return s; };
 const yieldUI = () => new Promise(r => setTimeout(r, 0));
 

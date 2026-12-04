@@ -1,5 +1,5 @@
 // Shared helpers for the Pages Functions API.
-export const FINISHES = ['matte', 'gloss', 'light', 'holo'];
+export const FINISHES = ['matte', 'gloss'];   // gloss = "Reflection" in the UI
 const MAX_IMG = 4 * 1024 * 1024;        // per uploaded image
 const TEXT_LIMITS = { name: 120, number: 40, set_code: 40, character: 80, rarity: 20 };
 

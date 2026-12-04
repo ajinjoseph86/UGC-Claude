@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS cards (
   set_code     TEXT NOT NULL DEFAULT '',
   character    TEXT NOT NULL DEFAULT '',
   rarity       TEXT NOT NULL DEFAULT '',
-  finish       TEXT NOT NULL DEFAULT 'gloss' CHECK (finish IN ('matte','gloss','light','holo')),
+  finish       TEXT NOT NULL DEFAULT 'gloss' CHECK (finish IN ('matte','gloss')),
   front_key    TEXT NOT NULL,
   thumb_key    TEXT NOT NULL,
   back_key     TEXT,

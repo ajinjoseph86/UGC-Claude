@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const grid = $('grid'), empty = $('empty'), count = $('count');
 const f = { q: $('q'), rarity: $('rarity'), finish: $('finish'), sort: $('sort') };
-const FIN = { holo: 'Holo foil', light: 'Light foil', gloss: 'Gloss', matte: 'Matte' };
+const FIN = { gloss: 'Reflection', matte: 'Matte' };
 let next = 0, loading = false, seq = 0;
 
 // restore filters from the URL so a filtered view can be shared
