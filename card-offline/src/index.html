@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Card Viewer</title>
+<style>
+/*SITE_CSS*/
+
+  h1{font-size:20px;margin:0}
+  h2{font-size:16px;margin:0}
+  section.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px;margin-bottom:18px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+  .field{display:grid;gap:5px;flex:1 1 160px;min-width:0}
+  .field>span{color:var(--mute);font-size:12px}
+  .drop{border:1.5px dashed #3a4256;border-radius:12px;min-height:120px;display:grid;place-items:center;text-align:center;color:var(--mute);padding:16px;cursor:pointer}
+  .drop.over{border-color:var(--acc);color:var(--fg)}
+  .queue{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+  .qi{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:8px;align-content:start}
+  .qi.check{border-color:var(--warn)} .qi.error{border-color:var(--err)} .qi.done{border-color:#2f5a44;opacity:.75}
+  .chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--chip);border:1px solid var(--line);justify-self:start}
+  .chip.ok{color:var(--ok)} .chip.check{color:var(--warn)} .chip.error{color:var(--err)}
+  .qi input,.qi select{width:100%;padding:6px 10px;font-size:13px}
+  .qi .two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .qi .btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .qi button,.qi .btn{padding:5px 11px;font-size:12px}
+  .qhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .strip{display:grid;gap:4px}
+  .strip .lab{font-size:12px;color:var(--mute);display:flex;gap:8px;align-items:center}
+  .shots{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start}
+  .shot{display:grid;gap:3px;width:76px;font-size:11px}
+  .shot .im{position:relative}
+  .shot img{width:76px;aspect-ratio:63/88;border-radius:6px;object-fit:cover;background:var(--chip);display:block}
+  .shot.bad img{outline:2px solid var(--warn)}
+  .shot .badge{position:absolute;left:3px;top:3px;font-size:10px;padding:0 5px;border-radius:6px;background:rgba(0,0,0,.7)}
+  .shot .badge.main{background:var(--acc)}
+  .qi .shot .x{position:absolute;right:3px;top:3px;width:22px;height:22px;padding:0;justify-content:center;font-size:12px;background:rgba(0,0,0,.7)}
+  .shot .acts{display:grid;gap:3px}
+  .qi .shot .acts button{padding:2px 4px;font-size:11px;justify-content:center}
+  .shot.shine img{border:1px dashed var(--line)}
+  .add{width:76px;aspect-ratio:63/88;border:1.5px dashed #3a4256;border-radius:6px;display:grid;place-items:center;text-align:center;font-size:11px;color:var(--mute);cursor:pointer;padding:4px}
+  .add:hover{border-color:var(--acc);color:var(--fg)}
+  .how{margin:0;padding-left:18px;color:var(--mute);font-size:13px;display:grid;gap:2px}
+  .how b{color:var(--fg)}
+  .small{font-size:12px;color:var(--mute)}
+  dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:14px;padding:16px;width:min(900px,calc(100vw - 32px));max-height:calc(100vh - 32px)}
+  dialog::backdrop{background:rgba(0,0,0,.6)}
+  .ed-pair{display:grid;grid-template-columns:1fr 32%;gap:12px;align-items:start;margin:12px 0}
+  .ed-pair canvas{width:100%;height:auto;border-radius:8px;background:#0a0c10;display:block}
+  #edCanvas{touch-action:none;cursor:crosshair;max-height:calc(100vh - 210px);width:auto!important;max-width:100%;justify-self:center}
+  #edPreview{max-height:calc(100vh - 210px);width:auto!important;max-width:100%}
+  .mrow{display:grid;grid-template-columns:44px minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+  .mrow img{width:44px;aspect-ratio:63/88;object-fit:cover;border-radius:4px}
+  .mrow input,.mrow select{width:100%;padding:6px 10px;font-size:13px}
+  .mrow .btns{display:flex;gap:6px}
+  .mrow button{padding:5px 11px;font-size:12px}
+  @media (max-width:700px){.mrow{grid-template-columns:44px minmax(0,1fr) minmax(0,1fr)}.mrow .btns{grid-column:2/-1}.ed-pair{grid-template-columns:1fr}}
+
+  #viewer{position:fixed;inset:0;background:var(--bg);z-index:20}
+  body.viewing{overflow:hidden}
+  #viewer #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  #viewer #gl:active{cursor:grabbing}
+  #viewer .bar{position:fixed;top:0;left:0;right:0;display:flex;gap:10px;align-items:center;padding:12px 16px;z-index:2}
+  #viewer .bar .t{min-width:0}
+  #viewer .bar h1{font-size:16px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #viewer .bar .meta{color:var(--mute);font-size:12px}
+  #viewer .hint{position:fixed;top:64px;left:0;right:0;text-align:center;color:var(--mute);font-size:12px;pointer-events:none}
+  #viewer .ui{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
+  #viewer .sliders{display:flex;flex-wrap:wrap;gap:8px 22px;justify-content:center;width:100%}
+  #viewer .sl{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px}
+  #viewer .sl output{min-width:44px;color:var(--fg);font-variant-numeric:tabular-nums;text-align:right}
+  #viewer input[type=range]{width:min(200px,48vw);accent-color:var(--acc);cursor:pointer}
+  @media (max-width:600px){#viewer .hint{top:auto;bottom:178px}}
+  #viewer .msg{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute);text-align:center;padding:16px;pointer-events:none}
+  .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .tools input[type=search]{flex:1 1 220px}
+</style>
+</head>
+<body>
+<header class="top"><div class="in"><span class="brand">Card Viewer</span><span class="mute small" id="store"></span></div></header>
+<main class="page">
+
+<section class="box">
+  <h1>My cards</h1>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Search name, number…" aria-label="Search cards" autocomplete="off">
+    <span class="count" id="count" role="status"></span>
+  </div>
+  <div class="grid" id="grid"></div>
+  <p class="empty" id="empty" hidden></p>
+</section>
+
+<section class="box">
+  <h1>Add cards</h1>
+  <p class="mute" style="margin:0">Each card can have up to 3 photos per side. From the angled photos the viewer works out where the card is shiny, so every card gets its own reflections. Everything stays on this computer.</p>
+  <ol class="how">
+    <li>Put the card flat on a <b>plain, mid-grey or dark table</b>, with one lamp on the right, low (about 45°). No flash, no zoom.</li>
+    <li><b>Photo 1:</b> straight down, card filling most of the frame. This is the sharp picture you see.</li>
+    <li><b>Photo 2:</b> from the left, tilted 35–45°, so you can see the lamp's glare on the card.</li>
+    <li><b>Photo 3:</b> from the right, tilted 35–45°. Don't move the card between photos.</li>
+    <li>Same for the back if it isn't the standard back. One photo per side also works; that card then uses the finish you pick.</li>
+  </ol>
+  <div class="row">
+    <label class="field" style="flex:2 1 260px"><span>Group photos into cards</span>
+      <select id="mode">
+        <option value="name">By file name (“Geed 1.jpg”, “Geed 2.jpg”, “Geed back 1.jpg”)</option>
+        <option value="three">Every 3 photos = 1 card (fronts, in file-name order)</option>
+        <option value="one">Every photo = 1 card</option>
+        <option value="all">All photos in this drop = 1 card</option>
+      </select></label>
+    <label class="field"><span>Finish for 1-photo cards</span>
+      <select id="dFinish"><option value="gloss">Reflection</option><option value="matte">Matte</option></select></label>
+    <label class="field"><span>Default rarity</span><input type="text" id="dRarity" placeholder="e.g. C, RRR"></label>
+    <label class="field"><span>Default set</span><input type="text" id="dSet" placeholder="e.g. BP01"></label>
+  </div>
+  <label class="drop" id="drop"><input type="file" id="files" accept="image/*" multiple class="sr"><span>Drop card photos here, or click to choose<br><span class="small">Name files like “BP01-012 Ultraman Geed 1.jpg”, “… 2.jpg”, “… back 1.jpg” to group them and fill in the number and name.</span></span></label>
+  <div class="row">
+    <button class="primary" id="uploadAll" disabled>Save cards</button>
+    <button id="clearDone" hidden>Clear saved</button>
+    <span id="qStatus" class="mute" role="status"></span>
+  </div>
+  <div class="queue" id="queue"></div>
+</section>
+</main>
+
+<section id="viewer" hidden>
+  <canvas id="gl" aria-label="3D card. Drag to tilt."></canvas>
+  <div class="bar">
+    <button id="close">← All cards</button>
+    <div class="t"><h1 id="name"></h1><div class="meta" id="meta"></div></div>
+    <span style="flex:1"></span>
+    <button id="del" class="danger">Delete card</button>
+  </div>
+  <div class="hint">Drag to tilt · scroll / pinch to zoom · double-tap to flip</div>
+  <div class="msg" id="msg" role="status"></div>
+  <div class="ui">
+    <div class="sliders">
+      <label class="sl">Turn <input id="turn" type="range" min="-180" max="180" step="1" value="0"> <output id="turnV">0°</output></label>
+      <label class="sl">Auto-rotate <input id="spin" type="range" min="0" max="100" step="1" value="0"> <output id="spinV">Off</output></label>
+      <label class="sl">Light <input id="light" type="range" min="0" max="360" step="1" value="320"> <output id="lightV">320°</output></label>
+    </div>
+    <button id="flip">Flip</button>
+    <button id="sway" aria-pressed="true">Sway</button>
+    <button id="reset">Reset</button>
+  </div>
+</section>
+
+<dialog id="editor" aria-labelledby="edTitle">
+  <h2 id="edTitle">Adjust corners</h2>
+  <p class="small" style="margin:6px 0 0">Drag the four dots onto the card's corners. The preview on the right shows the result.</p>
+  <div class="ed-pair"><canvas id="edCanvas"></canvas><canvas id="edPreview" width="270" height="377"></canvas></div>
+  <div class="row"><button id="edDetect">Detect again</button><span style="flex:1"></span><button id="edCancel">Cancel</button><button class="primary" id="edSave">Save</button></div>
+</dialog>
+<script>/*APP_JS*/</script>
+</body>
+</html>
