@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Card Gallery</title>
+<link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<header class="top">
+  <div class="in">
+    <a class="brand" href="/">Card Gallery</a>
+    <a class="btn" href="/admin.html">Admin</a>
+  </div>
+  <form class="filters" role="search" onsubmit="return false">
+    <label class="sr" for="q">Search cards</label>
+    <input type="search" id="q" placeholder="Search name, number, character…" autocomplete="off">
+    <label class="sr" for="rarity">Rarity</label>
+    <select id="rarity"><option value="">All rarities</option></select>
+    <label class="sr" for="finish">Finish</label>
+    <select id="finish">
+      <option value="">All finishes</option><option value="holo">Holo foil</option><option value="light">Light foil</option>
+      <option value="gloss">Gloss</option><option value="matte">Matte</option>
+    </select>
+    <label class="sr" for="sort">Sort</label>
+    <select id="sort"><option value="new">Newest</option><option value="name">Name</option><option value="number">Card number</option></select>
+    <span class="count" id="count" role="status"></span>
+  </form>
+</header>
+<main class="page">
+  <div class="grid" id="grid"></div>
+  <p class="empty" id="empty" hidden></p>
+  <div class="sentinel" id="sentinel"></div>
+</main>
+<script type="module" src="/js/gallery.js"></script>
+</body>
+</html>

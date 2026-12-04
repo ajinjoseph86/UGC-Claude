@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Card Admin</title>
+<link rel="stylesheet" href="/css/site.css">
+<style>
+  h1{font-size:20px;margin:0}
+  h2{font-size:16px;margin:0}
+  section.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px;margin-bottom:18px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+  .field{display:grid;gap:5px;flex:1 1 160px;min-width:0}
+  .field>span{color:var(--mute);font-size:12px}
+  .drop{border:1.5px dashed #3a4256;border-radius:12px;min-height:120px;display:grid;place-items:center;text-align:center;color:var(--mute);padding:16px;cursor:pointer}
+  .drop.over{border-color:var(--acc);color:var(--fg)}
+  .queue{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+  .qi{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:8px;align-content:start}
+  .qi.check{border-color:var(--warn)} .qi.error{border-color:var(--err)} .qi.done{border-color:#2f5a44;opacity:.75}
+  .qi .pics{display:flex;gap:6px}
+  .qi .pics img,.qi .pics .ph{width:80px;aspect-ratio:63/88;border-radius:6px;object-fit:cover;background:var(--chip)}
+  .qi .side{display:grid;gap:4px;flex:1;min-width:0;align-content:start}
+  .chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--chip);border:1px solid var(--line);justify-self:start}
+  .chip.ok{color:var(--ok)} .chip.check{color:var(--warn)} .chip.error{color:var(--err)}
+  .qi input,.qi select{width:100%;padding:6px 10px;font-size:13px}
+  .qi .two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .qi .btns{display:flex;gap:6px;flex-wrap:wrap}
+  .qi button{padding:5px 11px;font-size:12px}
+  .small{font-size:12px;color:var(--mute)}
+  dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:14px;padding:16px;width:min(900px,calc(100vw - 32px));max-height:calc(100vh - 32px)}
+  dialog::backdrop{background:rgba(0,0,0,.6)}
+  .ed-pair{display:grid;grid-template-columns:1fr 32%;gap:12px;align-items:start;margin:12px 0}
+  .ed-pair canvas{width:100%;height:auto;border-radius:8px;background:#0a0c10;display:block}
+  #edCanvas{touch-action:none;cursor:crosshair;max-height:calc(100vh - 210px);width:auto!important;max-width:100%;justify-self:center}
+  #edPreview{max-height:calc(100vh - 210px);width:auto!important;max-width:100%}
+  .mrow{display:grid;grid-template-columns:44px minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+  .mrow img{width:44px;aspect-ratio:63/88;object-fit:cover;border-radius:4px}
+  .mrow input,.mrow select{width:100%;padding:6px 10px;font-size:13px}
+  .mrow .btns{display:flex;gap:6px}
+  .mrow button{padding:5px 11px;font-size:12px}
+  @media (max-width:700px){.mrow{grid-template-columns:44px minmax(0,1fr) minmax(0,1fr)}.mrow .btns{grid-column:2/-1}.ed-pair{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="top"><div class="in"><a class="brand" href="/">Card Gallery</a><span class="mute">Admin</span><button id="signOut" hidden>Sign out</button></div></header>
+<main class="page">
+
+<section class="box" id="login">
+  <h1>Sign in</h1>
+  <p class="mute" style="margin:0">Enter the admin token you set when deploying (ADMIN_TOKEN).</p>
+  <form class="row" id="loginForm">
+    <label class="field"><span>Admin token</span><input type="password" id="token" autocomplete="current-password" required></label>
+    <button class="primary" type="submit">Sign in</button>
+  </form>
+  <div class="err" id="loginErr" role="alert"></div>
+</section>
+
+<div id="app" hidden>
+<section class="box">
+  <h1>Add cards</h1>
+  <p class="mute" style="margin:0">Shoot each card flat on a table from straight above. Drop many photos at once. Cards are found and straightened automatically. Fix any marked “Check corners”, then upload.</p>
+  <div class="row">
+    <label class="field" style="flex:2 1 260px"><span>Photos are</span>
+      <select id="mode">
+        <option value="fronts">Fronts only (standard red back)</option>
+        <option value="pairs">Front + back pairs, in file-name order</option>
+      </select></label>
+    <label class="field"><span>Default finish</span>
+      <select id="dFinish"><option value="gloss">Gloss</option><option value="holo">Holo foil</option><option value="light">Light foil</option><option value="matte">Matte</option></select></label>
+    <label class="field"><span>Default rarity</span><input type="text" id="dRarity" placeholder="e.g. C, RRR"></label>
+    <label class="field"><span>Default set</span><input type="text" id="dSet" placeholder="e.g. BP01"></label>
+  </div>
+  <label class="drop" id="drop"><input type="file" id="files" accept="image/*" multiple class="sr"><span>Drop card photos here, or click to choose<br><span class="small">Tip: name files like “BP01-012 Ultraman Geed.jpg” to fill in the number and name.</span></span></label>
+  <div class="row">
+    <button class="primary" id="uploadAll" disabled>Upload cards</button>
+    <button id="clearDone" hidden>Clear uploaded</button>
+    <span id="qStatus" class="mute" role="status"></span>
+  </div>
+  <div class="queue" id="queue"></div>
+</section>
+
+<section class="box">
+  <h2>Manage cards</h2>
+  <div class="row"><label class="field"><span>Search</span><input type="search" id="mq" placeholder="Name, number, character…"></label></div>
+  <div id="mlist"></div>
+  <div class="row"><button id="mMore" hidden>Load more</button><span id="mStatus" class="mute" role="status"></span></div>
+</section>
+</div>
+
+<dialog id="editor" aria-labelledby="edTitle">
+  <div class="row" style="justify-content:space-between;align-items:center">
+    <h2 id="edTitle">Adjust corners</h2>
+    <div class="row" id="edSides"><button data-side="front" aria-pressed="true">Front</button><button data-side="back" aria-pressed="false">Back</button></div>
+  </div>
+  <p class="small" style="margin:6px 0 0">Drag the four dots onto the card's corners. The preview on the right shows the result.</p>
+  <div class="ed-pair"><canvas id="edCanvas"></canvas><canvas id="edPreview" width="270" height="377"></canvas></div>
+  <div class="row"><button id="edDetect">Detect again</button><span style="flex:1"></span><button id="edCancel">Cancel</button><button class="primary" id="edSave">Save</button></div>
+</dialog>
+
+<script type="module" src="/js/admin.js"></script>
+</body>
+</html>

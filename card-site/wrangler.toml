@@ -1,0 +1,20 @@
+# Cloudflare Pages project: static site in public/, API in functions/.
+# Before the first deploy, replace database_id with the id printed by
+#   npx wrangler d1 create cards-db
+name = "card-site"
+pages_build_output_dir = "public"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cards-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "card-images"
+
+[vars]
+# Optional: set to an R2 public bucket URL (e.g. https://img.yourdomain.com) so images are
+# served straight from R2 instead of through the /img function. Leave empty to use /img.
+PUBLIC_IMG_BASE = ""
