@@ -27,9 +27,9 @@ void main(){
 const frag = `
 uniform sampler2D uFront,uBack,uBackMask,uShine,uBackShine; uniform vec2 uSize;
 uniform float uGloss,uUseShine,uUseBackShine; uniform vec3 uKey, uKey0;
-// real shots from several angles: the app picks the 3 nearest angles each frame (uPick = atlas cells, uPickW = weights)
-uniform sampler2D uViews, uBViews; uniform float uViewN, uViewRef, uBViewN, uBViewRef; uniform vec2 uViewGrid, uBViewGrid;
-uniform vec3 uPick, uPickW, uBPick, uBPickW;
+// foil layers from the angled photos: the light each angle adds on top of the straight photo.
+// The app works out each layer's weight from the current view and light (uFoilW), so the shader only does fixed reads.
+uniform sampler2D uFoil, uBFoil; uniform float uFoilN, uBFoilN, uFoilScale, uBFoilScale; uniform vec4 uFoilW, uBFoilW;
 varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN; varying vec3 vVloc; varying vec3 vDL;
 
 vec3 toLin(vec3 c){return pow(c,vec3(2.2));}
@@ -43,13 +43,12 @@ vec3 env(vec3 r){
   return c;
 }
 
-vec2 cellUV(vec2 grid, float i, vec2 uv){
-  vec2 cell = vec2(mod(i,grid.x), floor(i/grid.x + 0.001));
-  vec2 q = clamp(uv, 0.004, 0.996);
-  return vec2((cell.x+q.x)/grid.x, 1.0-(cell.y+1.0-q.y)/grid.y);
+vec3 foilAt(sampler2D t, float n, vec4 w, vec2 uv){
+  vec2 q = vec2(clamp(uv.x,0.002,0.998)/n, uv.y);
+  vec3 f = w.x*textureLod(t, q, 0.0).rgb + w.y*textureLod(t, q+vec2(1.0/n,0.0), 0.0).rgb
+         + w.z*textureLod(t, q+vec2(2.0/n,0.0), 0.0).rgb + w.w*textureLod(t, q+vec2(3.0/n,0.0), 0.0).rgb;
+  return f;
 }
-vec3 viewF(float i, vec2 uv){ return toLin(textureLod(uViews, cellUV(uViewGrid,i,uv), 0.0).rgb); }
-vec3 viewB(float i, vec2 uv){ return toLin(textureLod(uBViews, cellUV(uBViewGrid,i,uv), 0.0).rgb); }
 
 void main(){
   vec2 uv = vPos.xy/uSize + 0.5;
@@ -65,11 +64,12 @@ void main(){
 
   vec3 col;
   if(vObjN.z > 0.5){                      // FRONT
-    vec3 base = toLin(texture2D(uFront,uv).rgb);
-    bool photos = uViewN > 1.5;
+    vec3 bs = pow(texture2D(uFront,uv).rgb, vec3(1.0/2.2));     // back to the photo's own steps
+    bool photos = uFoilN > 0.5;
     #ifndef NO_VIEWS
-    if(photos) base = max(base + uPickW.x*viewF(uPick.x,uv) + uPickW.y*viewF(uPick.y,uv) + uPickW.z*viewF(uPick.z,uv) - viewF(uViewRef,uv), vec3(0.0));
+    if(photos) bs += foilAt(uFoil, uFoilN, uFoilW, uv) / uFoilScale;   // real foil light, added (never darkens the print)
     #endif
+    vec3 base = toLin(toLin(bs));
     // shine map from the card's own photos (per spot), otherwise one finish for the whole card
     float uG = uUseShine > 0.5 ? mix(0.12, 1.0, texture2D(uShine,uv).r) : uGloss;
     col = base*diff;
@@ -77,12 +77,12 @@ void main(){
     float band = exp(-bx*bx*6.0);
     // sheen where the light lines up: mostly lifts the card's own colours, only a little white
     // with real photos the glare is already in the picture: only a faint moving sheen on top
-    float synth = photos ? 0.25 : 1.0;
+    float synth = photos ? 0.35 : 1.0;
     col += band * base * 0.5 * uG * synth;
     col += env(Rf) * (fres * 0.9 + 0.02) * mix(0.25, 1.0, uG);
     col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),40.0) * 0.25 * uG * synth;   // tight glint
     // rainbow holo foil, only where the photos showed colours changing with the angle
-    float holo = uUseShine > 0.5 && !photos ? texture2D(uShine,uv).g : 0.0;
+    float holo = uUseShine > 0.5 ? texture2D(uShine,uv).g * (photos ? 0.5 : 1.0) : 0.0;
     if(holo > 0.01){
       float hp = dot(uv, vec2(1.6,2.3))*1.4 + dot(Rf.xy, vec2(1.7,1.2))*2.2 + dot(L.xy, vec2(0.8,-0.6));
       vec3 rb = 0.5 + 0.5*cos(6.2832*(hp + vec3(0.0,0.33,0.67)));
@@ -95,11 +95,12 @@ void main(){
     col *= 0.85 + 0.3*smoothstep(-0.7,0.7,dot(uv-0.5,kd)*2.0);
   } else if(vObjN.z < -0.5){              // BACK (mirror u so text reads correctly)
     vec2 buv = vec2(1.0-uv.x, uv.y);
-    vec3 base = toLin(texture2D(uBack,buv).rgb);
-    bool bphotos = uBViewN > 1.5;
+    vec3 bsc = pow(texture2D(uBack,buv).rgb, vec3(1.0/2.2));
+    bool bphotos = uBFoilN > 0.5;
     #ifndef NO_VIEWS
-    if(bphotos) base = max(base + uBPickW.x*viewB(uBPick.x,buv) + uBPickW.y*viewB(uBPick.y,buv) + uBPickW.z*viewB(uBPick.z,buv) - viewB(uBViewRef,buv), vec3(0.0));
+    if(bphotos) bsc += foilAt(uBFoil, uBFoilN, uBFoilW, buv) / uBFoilScale;
     #endif
+    vec3 base = toLin(toLin(bsc));
     float bsynth = bphotos ? 0.3 : 1.0;
     float m = texture2D(uBackMask,buv).r;
     vec2 e = vec2(1.0/900.0,1.0/1257.0)*2.0;
@@ -155,10 +156,8 @@ export function createViewer(canvas, { onTurn, onWarn } = {}) {
       uFront: { value: null }, uBack: { value: null }, uBackMask: { value: null }, uShine: { value: blank }, uBackShine: { value: blank },
       uSize: { value: new THREE.Vector2(W, H) }, uGloss: { value: 1 }, uUseShine: { value: 0 }, uUseBackShine: { value: 0 },
       uKey: { value: new THREE.Vector3() }, uKey0: { value: new THREE.Vector3() },
-      uViews: { value: blank }, uViewN: { value: 0 }, uViewRef: { value: 0 }, uViewGrid: { value: new THREE.Vector2(1, 1) },
-      uBViews: { value: blank }, uBViewN: { value: 0 }, uBViewRef: { value: 0 }, uBViewGrid: { value: new THREE.Vector2(1, 1) },
-      uPick: { value: new THREE.Vector3() }, uPickW: { value: new THREE.Vector3() },
-      uBPick: { value: new THREE.Vector3() }, uBPickW: { value: new THREE.Vector3() },
+      uFoil: { value: blank }, uFoilN: { value: 0 }, uFoilScale: { value: 1 }, uFoilW: { value: new THREE.Vector4() },
+      uBFoil: { value: blank }, uBFoilN: { value: 0 }, uBFoilScale: { value: 1 }, uBFoilW: { value: new THREE.Vector4() },
     },
   });
   // if this graphics driver can't build the full shader, fall back to the simpler one instead of a blank card
@@ -218,50 +217,46 @@ export function createViewer(canvas, { onTurn, onWarn } = {}) {
     }
   });
 
-  // which captured angles match the current view (and light): the 3 nearest, blended smoothly
-  const viewDirs = { uView: null, uBView: null }, inv = new THREE.Matrix4(), eye = new THREE.Vector3(), dl = new THREE.Vector3();
-  const pick = (dirs, tx, ty, P, W) => {
-    const d = dirs.map((q, i) => [(q[0] - tx) ** 2 + (q[1] - ty) ** 2, i]).sort((a, b) => a[0] - b[0]).slice(0, 3);
-    while (d.length < 3) d.push(d[0]);
-    const w = d.map(x => Math.exp(-(x[0] - d[0][0]) / 0.012)), sum = w.reduce((a, b) => a + b, 0);
-    P.set(d[0][1], d[1][1], d[2][1]); W.set(w[0] / sum, w[1] / sum, w[2] / sum);
+  // how much each foil layer shows: by how close the current view (and light) is to the angle that photo was taken from
+  const foilDirs = { uFoil: null, uBFoil: null }, inv = new THREE.Matrix4(), eye = new THREE.Vector3(), dl = new THREE.Vector3();
+  const SIG2 = 0.2 * 0.2;
+  const weigh = (dirs, tx, ty, W) => {
+    const w = [0, 1, 2, 3].map(i => dirs[i] ? Math.exp(-((dirs[i][0] - tx) ** 2 + (dirs[i][1] - ty) ** 2) / SIG2) : 0);
+    W.set(w[0], w[1], w[2], w[3]);
   };
   function updatePicks() {
-    if (!viewDirs.uView && !viewDirs.uBView) return;
+    if (!foilDirs.uFoil && !foilDirs.uBFoil) return;
     card.updateMatrixWorld(); inv.copy(card.matrixWorld).invert();
     eye.copy(camera.position).applyMatrix4(inv).normalize();
     dl.copy(mat.uniforms.uKey.value).sub(mat.uniforms.uKey0.value).transformDirection(inv);
     const u = mat.uniforms, k = 0.5;
-    if (viewDirs.uView) pick(viewDirs.uView, eye.x + dl.x * k, eye.y + dl.y * k, u.uPick.value, u.uPickW.value);
-    if (viewDirs.uBView) pick(viewDirs.uBView, -eye.x - dl.x * k, eye.y + dl.y * k, u.uBPick.value, u.uBPickW.value);
+    if (foilDirs.uFoil) weigh(foilDirs.uFoil, eye.x + dl.x * k, eye.y + dl.y * k, u.uFoilW.value);
+    if (foilDirs.uBFoil) weigh(foilDirs.uBFoil, -eye.x - dl.x * k, eye.y + dl.y * k, u.uBFoilW.value);
   }
 
   let loadSeq = 0;
   const api = {
     async show(c) {
       const seq = ++loadSeq;
-      const [f, b, bm, sh, bs, views, bviews] = await Promise.all([tex(c.front), tex(c.back || STANDARD_BACK), tex(c.backMask || STANDARD_BACKMASK, false),
+      const [f, b, bm, sh, bs, foil, bfoil] = await Promise.all([tex(c.front), tex(c.back || STANDARD_BACK), tex(c.backMask || STANDARD_BACKMASK, false),
         c.shine ? tex(c.shine, false) : blank, c.back && c.backShine ? tex(c.backShine, false) : blank,
-        c.views && c.viewDirs?.length > 1 ? tex(c.views) : blank, c.backViews && c.backViewDirs?.length > 1 ? tex(c.backViews) : blank]);
-      const got = { uFront: f, uBack: b, uBackMask: bm, uShine: sh, uBackShine: bs, uViews: views, uBViews: bviews };
+        c.foil && c.foilDirs?.length ? tex(c.foil, false) : blank, c.backFoil && c.backFoilDirs?.length ? tex(c.backFoil, false) : blank]);
+      const got = { uFront: f, uBack: b, uBackMask: bm, uShine: sh, uBackShine: bs, uFoil: foil, uBFoil: bfoil };
       if (seq !== loadSeq) { for (const t of Object.values(got)) if (t !== blank) t.dispose(); return; }
       for (const [k, t] of Object.entries(got)) { const old = mat.uniforms[k].value; if (old && old !== blank) old.dispose(); mat.uniforms[k].value = t; }
       mat.uniforms.uUseShine.value = sh !== blank ? 1 : 0;
       mat.uniforms.uUseBackShine.value = bs !== blank ? 1 : 0;
-      // real shots from several angles: the viewer shows what the camera saw from the nearest angle
-      const setViews = (t, P, dirs, grid, ref) => {
+      // foil layers (stored in sRGB steps, so read raw: no colour conversion, no mipmaps between atlas cells)
+      const setFoil = (t, P, dirs, scale) => {
         const on = t !== blank;
-        if (on) {
-          t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.needsUpdate = true;   // no bleeding between atlas cells
-          const g = grid || [Math.min(dirs.length, 4), Math.ceil(dirs.length / 4)];
-          mat.uniforms[P + 'Grid'].value.set(g[0], g[1]);
-        }
-        mat.uniforms[P + 'N'].value = on ? Math.min(16, dirs.length) : 0;
-        viewDirs[P] = on ? dirs.slice(0, 16) : null;
-        mat.uniforms[P + 'Ref'].value = on ? ref || 0 : 0;
+        if (on) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; }
+        mat.uniforms[P + 'N'].value = on ? Math.min(4, dirs.length) : 0;
+        mat.uniforms[P + 'Scale'].value = on ? scale || 1 : 1;
+        mat.uniforms[P + 'W'].value.set(0, 0, 0, 0);
+        foilDirs[P] = on ? dirs.slice(0, 4) : null;
       };
-      setViews(views, 'uView', c.viewDirs, c.viewGrid, c.viewRef);
-      setViews(bviews, 'uBView', c.backViewDirs, c.backViewGrid, c.backViewRef);
+      setFoil(foil, 'uFoil', c.foilDirs, c.foilScale);
+      setFoil(bfoil, 'uBFoil', c.backFoilDirs, c.backFoilScale);
       api.setFinish(c.finish);
       tFlip = Math.round(tFlip / (2 * Math.PI)) * 2 * Math.PI;
       card.visible = true;

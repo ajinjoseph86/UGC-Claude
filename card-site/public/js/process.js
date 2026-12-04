@@ -778,3 +778,36 @@ export function pickAngles(shots, k, seed=[[0,0]]){
   }
   return chosen;
 }
+
+// ---------- foil from 3 photos: the light each angled shot ADDS to the straight one ----------
+// main: straightened straight-on shot. shots: [{can, dir}] straightened angled shots.
+// Each shot is lined up with main and exposure-matched per colour; what remains brighter than main is
+// the foil / gloss lighting up at that angle. Thin lines (left over from imperfect alignment) are removed.
+// The viewer adds these layers on top of the sharp main picture as the card turns toward each shot's angle,
+// so the picture itself is never darkened or smeared.
+export function foilSet(main, shots, mainDir=[0,0]){
+  shots=shots.slice(0,4);
+  const N=AW*AH, pad=Math.round(AW*0.025), md=main.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
+  const atlas=document.createElement('canvas'); atlas.width=AW*Math.max(1,shots.length); atlas.height=AH;
+  const ctx=atlas.getContext('2d'); let peak=0;
+  const cells=shots.map((s,si)=>{
+    const al=alignTo(main,s.can), d=al.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
+    const out=[0,1,2].map(ch=>{
+      const rs=[]; for(let p=ch;p<d.length;p+=4*7){ const a=md[p], v=d[p]; if(a>25&&a<225&&v>25&&v<225) rs.push(a/v); }
+      const k=Math.min(1.6,Math.max(0.6,quantile(rs,0.5)||1));
+      const raw=new Float32Array(N);
+      for(let i=0;i<N;i++){ const x=i%AW, y=(i/AW)|0; if(x<pad||y<pad||x>=AW-pad||y>=AH-pad) continue;
+        raw[i]=Math.max(0, d[i*4+ch]*k - md[i*4+ch] - 8); }
+      // opening (min then max) removes 1-3 px slivers from edges that didn't line up exactly; then soften
+      const op=maxFilter(maxFilter(maxFilter(maxFilter(raw,AW,AH,2,1,true),AW,AH,2,AW,true),AW,AH,2,1),AW,AH,2,AW);
+      return blur(op,AW,AH,2);
+    });
+    for(let i=0;i<N;i+=3) peak=Math.max(peak,out[0][i],out[1][i],out[2][i]);
+    return out;
+  });
+  const scale=peak>0?Math.min(4,250/peak):1;      // stored brighter for precision; the viewer divides it back
+  cells.forEach((out,si)=>{ const img=ctx.createImageData(AW,AH);
+    for(let i=0;i<N;i++){ for(let ch=0;ch<3;ch++) img.data[i*4+ch]=Math.min(255,out[ch][i]*scale); img.data[i*4+3]=255; }
+    ctx.putImageData(img,si*AW,0); });
+  return { canvas:atlas, dirs:shots.map(s=>[s.dir[0]-mainDir[0], s.dir[1]-mainDir[1]]), scale };
+}

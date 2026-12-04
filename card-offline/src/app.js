@@ -1,5 +1,5 @@
 // Offline card viewer: everything runs in this one file. Cards are kept in this browser (IndexedDB).
-import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, viewSet, viewDir, videoShots, pickAngles, upsideDown, rot180, alignTo, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
+import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, foilSet, viewDir, videoShots, pickAngles, upsideDown, rot180, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
 import { createViewer } from '../../card-site/public/js/card3d.js';
 import BACK from '../../card-site/public/assets/back.jpg';
 import BACKMASK from '../../card-site/public/assets/backmask.jpg';
@@ -40,12 +40,11 @@ function showTab(t) {
 $('tabAdd').onclick = () => showTab('add');
 $('tabMine').onclick = () => showTab('mine');
 
-// ---------- upload: per side a straight photo, a video, and 2 optional angled photos ----------
+// ---------- upload: per side 3 photos: straight, tilted left, tilted right ----------
 // shot = { file, corners, found, skew, small (AW x AH), url (preview), busy }
-// video = { file, busy, msg, shots: [{can, corners, dir, skew, sharp, knownBack}], url }
 const slots = { front: [null, null, null], back: [null, null, null] };
-const videos = { front: null, back: null };
-const angled = { front: false, back: false };   // angled-photo slots shown (instead of a video)
+// or per side one video (slowly tilt the card): video = { file, busy, msg, shots: [{can, corners, dir, skew, sharp, knownBack}], url }
+const videos = { front: null, back: null }, useVideo = { front: false, back: false };
 let saving = false, err = '';
 
 async function finishShot(s, photo) {
@@ -77,6 +76,19 @@ async function fillVideo(side, file) {
   } catch (e) { if (videos[side] === v) videos[side] = null; err = e.message; }
   v.busy = false; drawSlots();
 }
+function videoTile(side) {
+  const v = videos[side];
+  if (!v) {
+    const el = tile('+ Video<small>start straight above, then slowly tilt the card left, right, up and down</small>', 'vid');
+    el.prepend(pickFiles('video/*', false, files => files[0] && fillVideo(side, files[0])));
+    return el;
+  }
+  const el = tile('', 'filled vid'); el.querySelector('span').remove(); el.onclick = e => e.preventDefault();
+  if (v.url) { const img = new Image(); img.src = v.url; img.alt = `${side} video`; el.append(img); }
+  const b = document.createElement('span'); b.className = v.busy ? 'busy' : 'fix'; b.textContent = v.busy ? v.msg : `▶ ${v.shots.length} angles`; el.append(b);
+  if (!v.busy) el.append(removeBtn(() => { if (v.url) URL.revokeObjectURL(v.url); videos[side] = null; }));
+  return el;
+}
 const pickFiles = (accept, multiple, fn) => {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept; inp.multiple = multiple; inp.className = 'sr';
   inp.onchange = e => fn([...e.target.files]); return inp;
@@ -89,11 +101,11 @@ function removeBtn(fn) {
 function photoTile(side, i) {
   const s = slots[side][i];
   if (!s) {
-    const el = tile(['+ Photo<small>straight down</small>', '+ Angled photo<small>from the left</small>', '+ Angled photo<small>from the right</small>'][i]);
+    const el = tile(['+ Straight<small>phone flat above the card</small>', '+ Tilted left<small>card tilted ~30°, foil shining</small>', '+ Tilted right<small>card tilted ~30°, foil shining</small>'][i]);
     el.prepend(pickFiles('image/*', true, files => {
       // several photos chosen at once fill the empty photo slots in order
       files = files.filter(f => f.type.startsWith('image/'));
-      const free = (angled[side] && !videos[side] ? [0, 1, 2] : [0]).filter(j => !slots[side][j]).sort((a, b) => (a < i) - (b < i));
+      const free = [0, 1, 2].filter(j => !slots[side][j]).sort((a, b) => (a < i) - (b < i));
       files.slice(0, free.length).forEach((f, k) => fillSlot(side, free[k], f));
     }));
     return el;
@@ -106,83 +118,61 @@ function photoTile(side, i) {
 
   return el;
 }
-function videoTile(side) {
-  const v = videos[side];
-  if (!v) {
-    const el = tile('+ Video<small>optional · slowly tilt the card</small>', 'vid');
-    el.prepend(pickFiles('video/*', false, files => files[0] && fillVideo(side, files[0])));
-    return el;
-  }
-  const el = tile('', 'filled vid'); el.querySelector('span').remove(); el.onclick = e => e.preventDefault();
-  if (v.url) { const img = new Image(); img.src = v.url; img.alt = `${side} video`; el.append(img); }
-  if (v.busy) { const b = document.createElement('span'); b.className = 'busy'; b.textContent = v.msg; el.append(b); }
-  else { const b = document.createElement('span'); b.className = 'fix'; b.textContent = `▶ ${v.shots.length} angles`; el.append(b); }
-  el.append(removeBtn(() => { if (v.url) URL.revokeObjectURL(v.url); videos[side] = null; }));
-  return el;
-}
 function drawSlots() {
   for (const side of ['front', 'back']) {
-    // photo + video; angled photos only when asked for (no video), or already added
-    const extra = [1, 2].filter(i => slots[side][i] || (angled[side] && !videos[side]));
-    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(photoTile(side, 0), ...extra.map(i => photoTile(side, i)), videoTile(side));
+    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(...(useVideo[side] ? [videoTile(side)] : [0, 1, 2].map(i => photoTile(side, i))));
     const alt = document.querySelector(`.alt[data-side="${side}"]`);
-    alt.hidden = !!videos[side] || slots[side][1] || slots[side][2];
-    alt.textContent = angled[side] ? 'Use a video instead' : 'No video? Add 2 angled photos instead';
-    alt.onclick = () => { angled[side] = !angled[side]; drawSlots(); };
+    alt.textContent = useVideo[side] ? 'Use 3 photos instead' : 'Use a video instead';
+    alt.onclick = () => { useVideo[side] = !useVideo[side]; err = ''; drawSlots(); };
   }
   const busy = [...slots.front, ...slots.back, videos.front, videos.back].some(s => s?.busy);
-  const hasFront = slots.front.some(Boolean) || videos.front;
+  const hasFront = useVideo.front ? !!videos.front?.shots.length : slots.front.some(Boolean), fewFront = !useVideo.front && slots.front.filter(Boolean).length < 3;
   $('save').disabled = saving || busy || !hasFront || !$('cname').value.trim();
-  if (!saving) setStatus(err || (!hasFront ? 'Add the front photos.' : !$('cname').value.trim() ? 'Type a name.' : busy ? 'Reading…' : ''));
+  if (!saving) setStatus(err || (!hasFront ? 'Add the front photos.' : !$('cname').value.trim() ? 'Type a name.' : busy ? 'Reading…'
+    : fewFront ? 'Tip: add both tilted photos so the foil shine matches the real card.' : ''));
 }
 const setStatus = t => $('status').textContent = t;
 $('cname').oninput = drawSlots;
 
-let stdBackCan = null;
-const stdBack = () => stdBackCan || new Promise((res, rej) => {
-  const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = AW; c.height = AH; c.getContext('2d').drawImage(im, 0, 0, AW, AH); res(stdBackCan = c); };
-  im.onerror = () => rej(new Error('built-in back missing')); im.src = BACK;
-});
-// One side: the straight photo is the sharp picture; angled photos and video frames show how it changes with the angle.
-async function buildSide(list, vid, side) {
-  let frames = vid ? vid.shots.slice() : []; const best = vid?.shots.best;
-  let mainSmall, full, others = [], main = null;
-  if (list.length) {
-    const mi = list.reduce((best, s, i) => s.skew < list[best].skew ? i : best, 0); main = list[mi];
-    for (const s of list) if (s !== main) {          // turn the angled photos the same way up as the main one
-      const ph = await loadPhoto(s.file), c = orientLike(main.small, ph, s.corners);
-      if (c !== s.corners) { s.corners = c; s.small = warp(ph, c, AW, AH); }
-    }
-    mainSmall = main.small; full = warp(await loadPhoto(main.file), main.corners, TW, TH);
-    others = list.filter(s => s !== main);
-  } else { mainSmall = best.can; full = best.full; }
-  const standard = side === 'back' && list.every(s => s.knownBack) && (!frames.length || frames.filter(f => f.knownBack).length * 2 >= frames.length);
-  // standard back: the angles are lined up with the clean built-in back, which is what the viewer shows
-  if (standard) mainSmall = await stdBack();
-  let views = null, shineSrc = others.map(s => s.small);
-  if (frames.length >= 2) {
-    // video frames the same way up as the picture (a turned phone can flip them)
-    // orient the straightest frame against the picture, then every frame against that frame (same lighting, so more reliable)
-    const flip = f => ({ ...f, can: rot180(f.can), dir: [-f.dir[0], -f.dir[1]] });
-    let ref = frames.reduce((a, b) => a.skew < b.skew ? a : b);
-    const ref0 = ref; if (ref.can !== mainSmall && upsideDown(mainSmall, ref.can)) ref = flip(ref);
-    frames = frames.map(f => f === ref0 ? ref : upsideDown(ref.can, f.can) ? flip(f) : f);
-    const picked = [ref, ...pickAngles(frames.filter(f => f !== ref), 15, [ref.dir])];
-    setStatus(`Lining up ${picked.length} angles…`);
-    for (const f of picked) { f.can = f.can === mainSmall ? f.can : alignTo(mainSmall, f.can); f.aligned = true; await new Promise(r => setTimeout(r, 0)); }
-    views = viewSet(mainSmall, picked, 0, standard);
-    shineSrc = shineSrc.concat(pickAngles(picked.slice(1), 5, [ref.dir]).map(f => f.can));
-  } else if (others.length) {
-    views = viewSet(mainSmall, [{ can: main.small, dir: viewDir(main.corners, main.pw, main.ph) }, ...others.map(s => ({ can: s.small, dir: viewDir(s.corners, s.pw, s.ph) }))], 0, standard);
+// One side: the straight photo is the sharp picture; the tilted photos add the real foil light as the card turns.
+async function buildSide(list, side, vid) {
+  if (vid) return buildFromVideo(vid, side);
+  const mi = list.reduce((best, s, i) => s.skew < list[best].skew ? i : best, 0), main = list[mi];
+  for (const s of list) if (s !== main) {          // turn the tilted photos the same way up as the main one
+    const ph = await loadPhoto(s.file), c = orientLike(main.small, ph, s.corners);
+    if (c !== s.corners) { s.corners = c; s.small = warp(ph, c, AW, AH); }
   }
-  const shine = shineSrc.length ? shineMap(mainSmall, shineSrc) : null;
-  return { full, shine, views, standard };
+  const full = warp(await loadPhoto(main.file), main.corners, TW, TH);
+  const others = list.filter(s => s !== main);
+  const standard = side === 'back' && list.every(s => s.knownBack);
+  let foil = null, shine = null;
+  if (others.length) {
+    setStatus('Lining up the tilted photos…'); await new Promise(r => setTimeout(r, 0));
+    foil = foilSet(main.small, others.map(s => ({ can: s.small, dir: viewDir(s.corners, s.pw, s.ph) })), viewDir(main.corners, main.pw, main.ph));
+    shine = shineMap(main.small, others.map(s => s.small));
+  }
+  return { full, shine, foil, standard };
+}
+// From a video alone: the straightest sharp frame is the picture, well-spread tilted frames are the foil layers.
+async function buildFromVideo(vid, side) {
+  const best = vid.shots.best, flip = f => ({ ...f, can: rot180(f.can), dir: [-f.dir[0], -f.dir[1]] });
+  const frames = vid.shots.filter(f => f !== best).map(f => upsideDown(best.can, f.can) ? flip(f) : f);   // a turned phone can flip frames
+  const picked = pickAngles(frames, 4, [best.dir]);
+  const standard = side === 'back' && vid.shots.filter(f => f.knownBack).length * 2 >= vid.shots.length;
+  let foil = null, shine = null;
+  if (picked.length) {
+    setStatus(`Lining up ${picked.length} angles from the video…`); await new Promise(r => setTimeout(r, 0));
+    foil = foilSet(best.can, picked.map(f => ({ can: f.can, dir: f.dir })), best.dir);
+    shine = shineMap(best.can, picked.map(f => f.can));
+  }
+  return { full: best.full, shine, foil, standard };
 }
 $('save').onclick = async () => {
   saving = true; $('save').disabled = true; setStatus('Making the 3D card…');
   try {
-    const fr = await buildSide(slots.front.filter(Boolean), videos.front, 'front');
-    const backs = slots.back.filter(Boolean), bk = backs.length || videos.back ? await buildSide(backs, videos.back, 'back') : null;
+    const fr = await buildSide(slots.front.filter(Boolean), 'front', useVideo.front && videos.front);
+    const bvid = useVideo.back && videos.back?.shots.length ? videos.back : null, backs = useVideo.back ? [] : slots.back.filter(Boolean);
+    const bk = bvid || backs.length ? await buildSide(backs, 'back', bvid) : null;
     // photos of the standard back use the clean built-in back (no room shadow); the angles still add the real glare
     const own = bk && !bk.standard;
     const rec = {
@@ -192,15 +182,14 @@ $('save').onclick = async () => {
       finish: fr.shine ? (fr.shine.strength > SHINY ? 'gloss' : 'matte') : 'gloss',
       front: await toBlob(fr.full, 0.88), thumb: await toBlob(scaled(fr.full, THW, THH), 0.8),
       shine: fr.shine ? await toBlob(fr.shine.canvas, 0.9) : null,
-      views: fr.views ? await toBlob(fr.views.canvas, 0.88) : null, viewDirs: fr.views?.dirs || null, viewGrid: fr.views ? [fr.views.cols, fr.views.rows] : null, viewRef: fr.views?.ref || 0,
+      foil: fr.foil ? await toBlob(fr.foil.canvas, 0.92) : null, foilDirs: fr.foil?.dirs || null, foilScale: fr.foil?.scale || 1,
       back: own ? await toBlob(bk.full, 0.88) : null, backmask: own ? await toBlob(backMaskFrom(bk.full), 0.85) : null,
       backshine: own && bk.shine ? await toBlob(bk.shine.canvas, 0.9) : null,
-      backViews: bk?.views ? await toBlob(bk.views.canvas, 0.88) : null, backViewDirs: bk?.views?.dirs || null,
-      backViewGrid: bk?.views ? [bk.views.cols, bk.views.rows] : null, backViewRef: bk?.views?.ref || 0,
+      backFoil: bk?.foil ? await toBlob(bk.foil.canvas, 0.92) : null, backFoilDirs: bk?.foil?.dirs || null, backFoilScale: bk?.foil?.scale || 1,
     };
     await db.put(rec);
     for (const s of [...slots.front, ...slots.back, videos.front, videos.back]) if (s?.url) URL.revokeObjectURL(s.url);
-    slots.front = [null, null, null]; slots.back = [null, null, null]; videos.front = videos.back = null; angled.front = angled.back = false;
+    slots.front = [null, null, null]; slots.back = [null, null, null]; videos.front = videos.back = null;
     $('cname').value = '';
     saving = false; drawSlots(); setStatus('');
     await loadGallery(); showTab('mine');
@@ -435,8 +424,8 @@ async function openCard(id) {
     $('name').textContent = c.name; $('msg').textContent = '';
     await viewer.show({ front: url(c.front), finish: c.finish, shine: url(c.shine),
       back: url(c.back) || BACK, backMask: url(c.backmask) || BACKMASK, backShine: c.back ? url(c.backshine) : null,
-      views: url(c.views), viewDirs: c.viewDirs, viewGrid: c.viewGrid, viewRef: c.viewRef,
-      backViews: url(c.backViews), backViewDirs: c.backViewDirs, backViewGrid: c.backViewGrid, backViewRef: c.backViewRef });
+      foil: url(c.foil), foilDirs: c.foilDirs, foilScale: c.foilScale,
+      backFoil: url(c.backFoil), backFoilDirs: c.backFoilDirs, backFoilScale: c.backFoilScale });
     document.body.dataset.ready = '1';
   } catch (e) { console.error(e); $('msg').textContent = e.message || String(e); document.body.dataset.ready = 'error'; }
 }

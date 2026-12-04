@@ -20,13 +20,12 @@ const expect={normal:'card',linkOnce:'card',drawThrows:'card',linkAlways:'msg',n
   if(gname==='swiftshader'&&!process.env.KEEP){   // make the test cards once: photo+video, and 3 angled photos
    await p.goto(URL); const done=()=>p.waitForFunction(()=>!document.querySelector('.slot .busy'),null,{timeout:300000});
    await p.fill('#cname','Video card');
-   await p.locator('.slots[data-side=front] .slot input').first().setInputFiles(D+'u14.jpg'); await done();
-   await p.locator('.slots[data-side=front] .slot.vid input').setInputFiles(S+'realvid/geed.mp4'); await done();
+   await p.locator('.slots[data-side=front] .slot input').first().setInputFiles([14,7,8].map(i=>D+'u'+i+'.jpg')); await done();
+   await p.locator('.slots[data-side=back] .slot input').first().setInputFiles([6,10,11].map(i=>D+'u'+i+'.jpg')); await done();
    await p.click('#save'); await p.locator('#pageMine:not([hidden])').waitFor({timeout:120000});
    await p.goto(URL);
    await p.fill('#cname','Photos card');
-   await p.locator('.alt[data-side=front]').click();
-   await p.locator('.slots[data-side=front] .slot input').first().setInputFiles([7,8,9].map(i=>D+'u'+i+'.jpg')); await done();
+   await p.locator('.slots[data-side=front] .slot input').first().setInputFiles([12].map(i=>D+'u'+i+'.jpg')); await done();
    await p.click('#save'); await p.locator('#pageMine:not([hidden])').waitFor({timeout:120000});
    await p.close();
   }
