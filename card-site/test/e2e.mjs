@@ -229,6 +229,11 @@ await step('photo strip: add a photo, main moves to the straightest, set main, r
   await q.locator('.strip[data-side=back] .add input').setInputFiles(`${SETS}TST-001 Glossy back 1.jpg`);
   await idle(admin);
   assert.equal(await q.locator('.strip[data-side=back] .shot:not(.shine)').count(), 1);
+  // a photo of the standard red back is recognised: the clean built-in back is used instead
+  await q.locator('.strip[data-side=back] .shot').nth(0).locator('button.x').click(); await idle(admin);
+  await q.locator('.strip[data-side=back] .add input').setInputFiles(`${FX}back_photo.jpg`);
+  await idle(admin);
+  assert.equal(await q.locator('.strip[data-side=back] .note').textContent(), 'Standard back found: uses the clean built-in back');
   await admin.screenshot({ path: OUT + 'admin-strip.png', fullPage: true });
   await q.locator('.rm').click();
   assert.equal(await admin.locator('.qi').count(), 0);

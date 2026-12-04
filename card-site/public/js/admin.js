@@ -112,7 +112,7 @@ async function prepareShot(s) {
   const photo = await loadPhoto(s.file);
   if (!s.corners) {
     const r = findCard(photo);
-    s.found = r.sure;
+    s.found = r.sure; s.knownBack = !!r.knownBack;
     s.corners = r.corners || [[photo.width * .15, photo.height * .15], [photo.width * .85, photo.height * .15], [photo.width * .85, photo.height * .85], [photo.width * .15, photo.height * .85]];
   }
   s.skew = skewOf(s.corners);
@@ -133,6 +133,8 @@ async function buildSide(c, side) {
   c.info[side] = null;
   if (!list.length) return;
   for (const s of list) if (!s.small) { await prepareShot(s); await yieldUI(); }
+  // photos of the standard back: keep the clean built-in back (no room shadow, no glare)
+  if (side === 'back' && list.every(s => s.knownBack)) { c.info.back = { standard: true }; return; }
   const mi = mainIndex(c, side), main = list[mi];
   for (const s of list) if (s !== main) {          // turn the angled photos the same way up as the main one
     const ph = await loadPhoto(s.file), cr = orientLike(main.small, ph, s.corners);
@@ -175,6 +177,7 @@ const CHIP = { waiting: ['Waiting', ''], processing: ['Processing…', ''], read
 function shineText(c, side) {
   const n = c.sides[side].length, inf = c.info[side];
   if (!n) return side === 'back' ? 'Standard back' : '';
+  if (inf?.standard) return 'Standard back found: uses the clean built-in back';
   if (n < 2) return 'One photo: uses the finish you pick';
   if (!inf) return '';
   if (inf.strength < 0.08) return 'No glare seen: matte';

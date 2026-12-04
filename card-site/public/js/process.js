@@ -467,6 +467,11 @@ function lumOf(canvas){
   for(let i=0;i<L.length;i++) L[i]=d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114;
   return L;
 }
+function chromaOf(canvas){        // colour without brightness: holo foil changes this with the angle, glare doesn't much
+  const d=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data, R=new Float32Array(AW*AH), G=new Float32Array(AW*AH);
+  for(let i=0;i<R.length;i++){ const s=d[i*4]+d[i*4+1]+d[i*4+2]+30; R[i]=d[i*4]/s*300; G[i]=d[i*4+1]/s*300; }
+  return [R,G];
+}
 function quantile(vals,q){ if(!vals.length) return 0; const a=Float32Array.from(vals).sort(); return a[Math.min(a.length-1,Math.floor(q*a.length))]; }
 // main: straightened straight-on shot (or null); angled: straightened angled shots. All AW x AH canvases.
 function maxFilter(a,W,H,r,step,min){        // 1-D running max (or min) along rows (step 1) or columns (step W)
@@ -478,7 +483,14 @@ function maxFilter(a,W,H,r,step,min){        // 1-D running max (or min) along r
 }
 export function shineMap(main,angled){
   // every pair of photos: glare that shows in any one of them stands out against the others
-  const shots=[...(main?[main]:[]),...angled].map(lumOf), pairs=[];
+  const cans=[...(main?[main]:[]),...angled], shots=cans.map(lumOf), pairs=[];
+  // holo: where the colour itself changes between photos (rainbow foil), with enough light to see it
+  const chs=cans.map(chromaOf), holoRaw=new Float32Array(AW*AH);
+  for(let i=0;i<chs.length;i++) for(let j=i+1;j<chs.length;j++){
+    const r1=blur(chs[i][0],AW,AH,3), g1=blur(chs[i][1],AW,AH,3), r2=blur(chs[j][0],AW,AH,3), g2=blur(chs[j][1],AW,AH,3);
+    const l1=blur(shots[i],AW,AH,3), l2=blur(shots[j],AW,AH,3);
+    for(let k=0;k<holoRaw.length;k++){ if(Math.min(l1[k],l2[k])<35) continue; const v=Math.hypot(r1[k]-r2[k],g1[k]-g2[k]); if(v>holoRaw[k]) holoRaw[k]=v; }
+  }
   for(let i=0;i<shots.length;i++) for(let j=i+1;j<shots.length;j++) pairs.push([shots[i],shots[j]]);
   if(!pairs.length) return null;
   const N=AW*AH, pad=Math.round(AW*0.03);
@@ -511,10 +523,17 @@ export function shineMap(main,angled){
   // shine belongs to areas (varnish, foil), not to thin printed lines: close small dark gaps, then soften
   const cl=maxFilter(maxFilter(s,AW,AH,6,1),AW,AH,6,AW);
   const out=blur(maxFilter(maxFilter(cl,AW,AH,6,1,true),AW,AH,6,AW,true),AW,AH,3);
+  // holo map: smooth, ignore thin lines (slight misalignment of printed edges), scale to 0..1
+  for(let i=0;i<N;i++) holoRaw[i]=inside(i)?Math.max(0,holoRaw[i]-5):0;
+  let hm=blur(holoRaw,AW,AH,4); hm=maxFilter(maxFilter(hm,AW,AH,6,1,true),AW,AH,6,AW,true); hm=blur(hm,AW,AH,6);
+  const hq=[]; for(let i=0;i<N;i+=3) hq.push(hm[i]);
+  const hTop=Math.max(14,quantile(hq,0.97)), holoAmt=Math.min(1,Math.max(0,(quantile(hq,0.9)-4)/16));
+  // R = shine, G = holo (rainbow foil), B = shine (so old viewers still read a grey shine map)
   const c=document.createElement('canvas'); c.width=AW; c.height=AH;
   const g2=c.getContext('2d'), od=g2.createImageData(AW,AH);
-  for(let i=0;i<N;i++){ const v=Math.round(Math.min(1,Math.max(0,out[i]))*255); od.data[i*4]=od.data[i*4+1]=od.data[i*4+2]=v; od.data[i*4+3]=255; }
+  for(let i=0;i<N;i++){ const v=Math.round(Math.min(1,Math.max(0,out[i]))*255), h=Math.round((0.45+0.55*Math.min(1,hm[i]/hTop))*holoAmt*255);   // foil cards: some rainbow everywhere, more where seen
+    od.data[i*4]=od.data[i*4+2]=v; od.data[i*4+1]=h; od.data[i*4+3]=255; }
   g2.putImageData(od,0,0);
   let covered=0; for(let i=0;i<N;i++) if(w[i]>0.5) covered++;
-  return {canvas:c, strength:g, coverage:covered/N, typical:fill};
+  return {canvas:c, strength:g, coverage:covered/N, typical:fill, holo:holoAmt};
 }

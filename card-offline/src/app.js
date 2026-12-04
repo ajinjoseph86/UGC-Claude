@@ -54,7 +54,7 @@ async function fillSlot(side, i, file) {
   try {
     const photo = await loadPhoto(file);
     const r = findCard(photo);
-    s.found = r.sure;
+    s.found = r.sure; s.knownBack = side === 'back' && !!r.knownBack;
     s.corners = r.corners || [[photo.width * .15, photo.height * .15], [photo.width * .85, photo.height * .15], [photo.width * .85, photo.height * .85], [photo.width * .15, photo.height * .85]];
     await finishShot(s, photo);
   } catch (e) { slots[side][i] = null; setStatus(e.message); }
@@ -110,7 +110,8 @@ $('save').onclick = async () => {
   saving = true; $('save').disabled = true; setStatus('Making the 3D card…');
   try {
     const fr = await buildSide(slots.front.filter(Boolean));
-    const backs = slots.back.filter(Boolean), bk = backs.length ? await buildSide(backs) : null;
+    // photos of the standard back use the clean built-in back: no room shadow, no glare
+    const backs = slots.back.filter(Boolean), bk = backs.length && !backs.every(s => s.knownBack) ? await buildSide(backs) : null;
     const rec = {
       id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), created_at: Date.now(),
       name: $('cname').value.trim(), number: $('cnum').value.trim(),

@@ -60,6 +60,16 @@ void main(){
     col += band * base * 0.5 * uG;
     col += env(Rf) * (fres * 0.9 + 0.02) * mix(0.25, 1.0, uG);
     col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),40.0) * 0.25 * uG;   // tight glint
+    // rainbow holo foil, only where the photos showed colours changing with the angle
+    float holo = uUseShine > 0.5 ? texture2D(uShine,uv).g : 0.0;
+    if(holo > 0.01){
+      float hp = dot(uv, vec2(1.6,2.3))*1.4 + dot(Rf.xy, vec2(1.7,1.2))*2.2 + dot(L.xy, vec2(0.8,-0.6));
+      vec3 rb = 0.5 + 0.5*cos(6.2832*(hp + vec3(0.0,0.33,0.67)));
+      vec2 cell = floor(uv*vec2(260.0,363.0));
+      float n = fract(sin(dot(cell + floor(Rf.xy*6.0)*17.0, vec2(12.9898,78.233)))*43758.5453);
+      float spark = smoothstep(0.93,1.0,n);                      // foil glitter that twinkles as it turns
+      col += rb*rb * holo * (0.012 + 0.16*band) * (0.5 + base*1.5) + rb * holo * spark * 0.22 * (0.25 + band);
+    }
     col += (base * 0.2 + vec3(0.002)) * max(dot(N,L),0.0) * (1.0-uG);   // soft paper sheen for matte (keeps black ink black)
     col *= 0.85 + 0.3*smoothstep(-0.7,0.7,dot(uv-0.5,kd)*2.0);
   } else if(vObjN.z < -0.5){              // BACK (mirror u so text reads correctly)

@@ -47,5 +47,7 @@ spot[int(CH * 0.25):int(CH * 0.62), int(CW * 0.25):int(CW * 0.85)] = 1.0       #
 spot = cv2.GaussianBlur(spot, (0, 0), 3)
 make('TST-002 Spot', os.path.join(D, 'zero_clean.jpg'), spot)
 make('TST-003 Matte', os.path.join(D, 'zero_clean.jpg'), np.full((CH, CW), 0.04, np.float32))
-make('TST-001 Glossy back', os.path.join(D, 'back_clean.jpg'), ones * 0.8)
+# a custom (blue) back: a red one would be taken for the standard back and replaced by the built-in image
+cv2.imwrite(os.path.join(D, 'back_custom.jpg'), cv2.imread(os.path.join(D, 'back_clean.jpg'))[..., ::-1])
+make('TST-001 Glossy back', os.path.join(D, 'back_custom.jpg'), ones * 0.8)
 print(sorted(os.listdir(OUT)))
