@@ -28,7 +28,8 @@ varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN;
 vec3 toLin(vec3 c){return pow(c,vec3(2.2));}
 
 vec3 env(vec3 r){
-  vec3 c = mix(vec3(0.03,0.035,0.05), vec3(0.16,0.17,0.2), smoothstep(-0.6,0.8,r.y));
+  // a dark room: only the lights reflect, so black ink stays black (no grey veil)
+  vec3 c = mix(vec3(0.0), vec3(0.03,0.032,0.04), smoothstep(-0.6,0.8,r.y));
   c += vec3(1.0,0.97,0.92)*3.2*pow(max(dot(r,uKey),0.0),90.0);
   vec3 fill = normalize(vec3(-uKey.x,-uKey.y*0.3,0.7));
   c += vec3(0.75,0.85,1.0)*1.4*pow(max(dot(r,fill),0.0),55.0);
@@ -55,10 +56,11 @@ void main(){
     col = base*diff;
     float bx = (dot(Rf.xy,kd) - 0.35)*2.4 + dot(uv-0.5,kd)*0.9;
     float band = exp(-bx*bx*6.0);
-    col += band * vec3(0.5) * 0.25 * uG;                 // sheen band where the light lines up
-    col += (env(Rf) * fres * 0.9 + env(Rf) * 0.06) * mix(0.25, 1.0, uG);
-    col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),24.0) * 0.35 * uG;
-    col += vec3(0.05) * max(dot(N,L),0.0) * (1.0-uG);     // soft paper sheen for matte
+    // sheen where the light lines up: mostly lifts the card's own colours, only a little white
+    col += band * base * 0.5 * uG;
+    col += env(Rf) * (fres * 0.9 + 0.02) * mix(0.25, 1.0, uG);
+    col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),40.0) * 0.25 * uG;   // tight glint
+    col += (base * 0.2 + vec3(0.002)) * max(dot(N,L),0.0) * (1.0-uG);   // soft paper sheen for matte (keeps black ink black)
     col *= 0.85 + 0.3*smoothstep(-0.7,0.7,dot(uv-0.5,kd)*2.0);
   } else if(vObjN.z < -0.5){              // BACK (mirror u so text reads correctly)
     vec2 buv = vec2(1.0-uv.x, uv.y);
@@ -74,7 +76,7 @@ void main(){
     col += env(Rb)*(fres*0.9+0.02) + max(env(Rb)-vec3(0.2),0.0)*0.5*gm;
     vec2 kb = vec2(-kd.x,kd.y);
     float bb = (dot(Rb.xy,kb) - 0.35)*2.4 + dot(buv-0.5,kb)*0.9;
-    col += exp(-bb*bb*6.0) * (0.06 + 0.35*gm);
+    col += exp(-bb*bb*6.0) * (base * (0.3 + 0.6*gm) + vec3(0.03*gm));   // sheen lifts the red, little white
     col += vec3(1.0,0.97,0.92) * pow(max(dot(Rb,L),0.0),24.0) * (0.12+0.3*gm);
     col *= 0.85 + 0.3*smoothstep(-0.7,0.7,dot(buv-0.5,kb)*2.0);
   } else {                                // EDGE: card stock

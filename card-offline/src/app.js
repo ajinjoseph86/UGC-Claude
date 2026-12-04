@@ -1,5 +1,5 @@
 // Offline card viewer: everything runs in this one file. Cards are kept in this browser (IndexedDB).
-import { loadPhoto, findCard, detectCorners, skewOf, warp, shineMap, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
+import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
 import { createViewer } from '../../card-site/public/js/card3d.js';
 import BACK from '../../card-site/public/assets/back.jpg';
 import BACKMASK from '../../card-site/public/assets/backmask.jpg';
@@ -96,6 +96,11 @@ $('cname').oninput = drawSlots;
 // the straightest photo is the picture; the others give the shine
 async function buildSide(list) {
   const mi = list.reduce((best, s, i) => s.skew < list[best].skew ? i : best, 0), main = list[mi];
+  // turn the angled photos the same way up as the main one
+  for (const s of list) if (s !== main) {
+    const ph = await loadPhoto(s.file), c = orientLike(main.small, ph, s.corners);
+    if (c !== s.corners) { s.corners = c; s.small = warp(ph, c, AW, AH); }
+  }
   const full = warp(await loadPhoto(main.file), main.corners, TW, TH);
   let shine = null;
   if (list.length >= 2) shine = shineMap(main.small, list.filter((_, i) => i !== mi).map(s => s.small));

@@ -289,9 +289,165 @@ function runFind(src,relaxed){
   return {corners,area,score:lastScore,sure:area>=0.08&&(lastScore>=1.4||(plainBg&&lastSupport>=0.8))};
 }
 export function findCard(src){
-  const a=runFind(src,false); if(a.sure) return a;
-  const b=runFind(src,true);
-  return (b.sure||(!a.corners&&b.corners)||b.score>a.score) ? b : a;
+  const r=segmentCard(src); if(r&&r.sure) return r;
+  const a=runFind(src,false); let out=a;
+  if(!a.sure){ const b=runFind(src,true); out=(b.sure||(!a.corners&&b.corners)||b.score>a.score) ? b : a; }
+  if(out.corners) out.corners=portrait(out.corners);
+  return out;
+}
+// Which way up: try the 4 ways of reading the outline and keep the one that best matches the main photo.
+export function orientLike(ref,photo,corners){
+  const tw=48, th=67, R=lumSmall(scaled(ref,tw,th)); let best=corners, bd=Infinity;
+  for(let k=0;k<4;k++){
+    const c=[0,1,2,3].map(i=>corners[(i+k)%4]), T=lumSmall(warp(photo,c,tw,th));
+    let mr=0,mt=0; for(let i=0;i<R.length;i++){mr+=R[i];mt+=T[i];} mr/=R.length; mt/=R.length;
+    let dd=0; for(let i=0;i<R.length;i++) dd+=Math.abs((R[i]-mr)-(T[i]-mt));
+    if(dd<bd){bd=dd;best=c;}
+  }
+  return best;
+}
+function lumSmall(cv){ const d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data, L=new Float32Array(cv.width*cv.height);
+  for(let i=0;i<L.length;i++) L[i]=d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114; return L; }
+
+// ---------- region finder ----------
+// On a plain table the card is the one big patch that is "not table": coloured, or much darker.
+// Take that patch, wrap it in the tightest 4-sided outline, fit each side to the patch edge,
+// then look just outside each side for a light card border (white border on a light table).
+const quantA=(a,q)=>{ if(!a.length) return 0; const b=Float32Array.from(a).sort(); return b[Math.min(b.length-1,Math.floor(q*b.length))]; };
+function hull(pts){
+  pts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]), lo=[], up=[];
+  for(const p of pts){ while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0) lo.pop(); lo.push(p); }
+  for(let i=pts.length-1;i>=0;i--){ const p=pts[i]; while(up.length>=2&&cr(up[up.length-2],up[up.length-1],p)<=0) up.pop(); up.push(p); }
+  up.pop(); lo.pop(); return lo.concat(up);
+}
+function meet(a1,a2,b1,b2){
+  const d=(a2[0]-a1[0])*(b2[1]-b1[1])-(a2[1]-a1[1])*(b2[0]-b1[0]); if(Math.abs(d)<1e-9) return null;
+  const t=((b1[0]-a1[0])*(b2[1]-b1[1])-(b1[1]-a1[1])*(b2[0]-b1[0]))/d;
+  return [a1[0]+t*(a2[0]-a1[0]), a1[1]+t*(a2[1]-a1[1])];
+}
+// smallest-growth reduction of a convex polygon to 4 corners (cuts off rounded corners cleanly)
+function toQuad(P){
+  P=P.slice(); const tri=(a,b,c)=>Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;
+  while(P.length>4){
+    let best=-1, bx=null, ba=Infinity; const n=P.length;
+    for(let i=0;i<n;i++){
+      const a0=P[(i-1+n)%n], a=P[i], b=P[(i+1)%n], b1=P[(i+2)%n];
+      const X=meet(a0,a,b1,b); if(!X) continue;
+      // X must lie beyond edge a-b (outside the polygon)
+      const side=(b[0]-a[0])*(X[1]-a[1])-(b[1]-a[1])*(X[0]-a[0]), inside=(b[0]-a[0])*(a0[1]-a[1])-(b[1]-a[1])*(a0[0]-a[0]);
+      if(side*inside>0) continue;
+      const ar=tri(a,b,X); if(ar<ba){ba=ar;best=i;bx=X;}
+    }
+    if(best<0) return null;
+    if(best===P.length-1){ P.pop(); P.shift(); P.push(bx); } else P.splice(best,2,bx);
+  }
+  return P;
+}
+function orderQuad(Q){
+  const cx=Q.reduce((a,p)=>a+p[0],0)/4, cy=Q.reduce((a,p)=>a+p[1],0)/4;
+  Q=Q.slice().sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));
+  let k=0; for(let i=1;i<4;i++) if(Q[i][0]+Q[i][1]<Q[k][0]+Q[k][1]) k=i;
+  return [0,1,2,3].map(i=>Q[(k+i)%4]);
+}
+export function portrait(c){                 // card lying sideways: make its long sides the left/right
+  const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  return d(c[0],c[1])+d(c[2],c[3])>d(c[1],c[2])+d(c[3],c[0]) ? [c[3],c[0],c[1],c[2]] : c;
+}
+export function segmentCard(src){
+  const S=1000, sc=Math.min(1,S/Math.max(src.width,src.height)), w=Math.round(src.width*sc), h=Math.round(src.height*sc), N=w*h;
+  const cv=document.createElement('canvas'); cv.width=w; cv.height=h;
+  const g=cv.getContext('2d',{willReadFrequently:true}); g.drawImage(src,0,0,w,h);
+  const d=g.getImageData(0,0,w,h).data, L=new Float32Array(N), A=new Float32Array(N), B=new Float32Array(N);
+  for(let i=0;i<N;i++){ const r=d[i*4],gg=d[i*4+1],b=d[i*4+2],s=r+gg+b+3; L[i]=s/3; A[i]=(r+1)/s*300; B[i]=(b+1)/s*300; }
+  const m=Math.max(3,Math.round(Math.min(w,h)*0.04)), ring=[];
+  for(let y=0;y<h;y+=2) for(let x=0;x<w;x+=2) if(x<m||y<m||x>=w-m||y>=h-m) ring.push(y*w+x);
+  const tA=quantA(ring.map(i=>A[i]),0.5), tB=quantA(ring.map(i=>B[i]),0.5), tL=quantA(ring.map(i=>L[i]),0.75);
+  const dist=i=>Math.hypot(A[i]-tA,B[i]-tB);
+  const thr=Math.max(10,quantA(ring.map(dist),0.98)+5);
+  let mask=new Float32Array(N); for(let i=0;i<N;i++) mask[i]=(dist(i)>thr||L[i]<tL*0.45)?1:0;
+  // close small gaps (thin light lines inside the card), then drop specks
+  mask=maxFilter(maxFilter(mask,w,h,2,1),w,h,2,w); mask=maxFilter(maxFilter(mask,w,h,2,1,true),w,h,2,w,true);
+  // largest connected patch
+  const lab=new Int32Array(N), q=new Int32Array(N); let best=0, bestN=0, cur=0;
+  for(let i=0;i<N;i++){ if(!mask[i]||lab[i]) continue; cur++; let qh=0,qt=0,n=0; q[qt++]=i; lab[i]=cur;
+    while(qh<qt){ const j=q[qh++]; n++; const x=j%w, y=(j/w)|0;
+      if(x>0&&mask[j-1]&&!lab[j-1]){lab[j-1]=cur;q[qt++]=j-1;} if(x<w-1&&mask[j+1]&&!lab[j+1]){lab[j+1]=cur;q[qt++]=j+1;}
+      if(y>0&&mask[j-w]&&!lab[j-w]){lab[j-w]=cur;q[qt++]=j-w;} if(y<h-1&&mask[j+w]&&!lab[j+w]){lab[j+w]=cur;q[qt++]=j+w;} }
+    if(n>bestN){bestN=n;best=cur;} }
+  if(bestN<N*0.03) return null;
+  // outline points: first/last patch pixel of every row and column
+  const pts=[]; let touch=0;
+  for(let y=0;y<h;y++){ let a=-1,b=-1; for(let x=0;x<w;x++) if(lab[y*w+x]===best){ if(a<0)a=x; b=x; } if(a>=0){ pts.push([a,y],[b,y]); if(a===0||b===w-1) touch++; } }
+  for(let x=0;x<w;x++){ let a=-1,b=-1; for(let y=0;y<h;y++) if(lab[y*w+x]===best){ if(a<0)a=y; b=y; } if(a>=0){ pts.push([x,a],[x,b]); if(a===0||b===h-1) touch++; } }
+  const H=hull(pts.map(p=>p.slice())); if(H.length<4) return null;
+  let Q=toQuad(H); if(!Q) return null; Q=orderQuad(Q);
+  // fit each side to the outline points along its middle part (ignores rounded corners)
+  const short=Math.min(Math.hypot(Q[1][0]-Q[0][0],Q[1][1]-Q[0][1]),Math.hypot(Q[3][0]-Q[0][0],Q[3][1]-Q[0][1]));
+  const lines=[];
+  for(let k=0;k<4;k++){
+    const P0=Q[k], P1=Q[(k+1)%4], dx=P1[0]-P0[0], dy=P1[1]-P0[1], len=Math.hypot(dx,dy), ux=dx/len, uy=dy/len;
+    const sel=pts.filter(p=>{ const t=((p[0]-P0[0])*ux+(p[1]-P0[1])*uy)/len, off=Math.abs((p[0]-P0[0])*uy-(p[1]-P0[1])*ux); return t>0.15&&t<0.85&&off<short*0.03; });
+    if(sel.length<10){ lines.push([P0,P1]); continue; }
+    let mx=0,my=0; for(const p of sel){mx+=p[0];my+=p[1];} mx/=sel.length; my/=sel.length;
+    let sxx=0,syy=0,sxy=0; for(const p of sel){const a=p[0]-mx,b=p[1]-my; sxx+=a*a; syy+=b*b; sxy+=a*b;}
+    const th=0.5*Math.atan2(2*sxy,sxx-syy), vx=Math.cos(th), vy=Math.sin(th);
+    lines.push([[mx,my],[mx+vx,my+vy]]);
+  }
+  let C=[0,1,2,3].map(k=>meet(...lines[(k+3)%4],...lines[k]));
+  if(C.some(c=>!c)) C=Q;
+  const fill=bestN/Math.max(1,Math.abs(C.reduce((a,p,i)=>{const r=C[(i+1)%4];return a+p[0]*r[1]-r[0]*p[1];},0))/2);
+  // The game's standard back: a red panel inside a 42 px white border (on a 900 x 1257 card).
+  // If we found that red panel, the card's outer edge follows exactly, in perspective.
+  {
+    const P=portrait(orderQuad(C)).map(p=>[p[0]/sc,p[1]/sc]), t=warp(src,P,40,56).getContext('2d').getImageData(0,0,40,56).data;
+    let red=0; for(let i=0;i<t.length;i+=4) if(t[i]>t[i+1]+50&&t[i]>t[i+2]+50) red++;
+    if(red/(t.length/4)>0.6){
+      const IW=815, IH=1172, Bd=42, hm=homography([[0,0],[IW,0],[IW,IH],[0,IH]],P);
+      const map=(u,v)=>{const z=hm[6]*u+hm[7]*v+1; return [(hm[0]*u+hm[1]*v+hm[2])/z,(hm[3]*u+hm[4]*v+hm[5])/z];};
+      const corners=[map(-Bd,-Bd),map(IW+Bd,-Bd),map(IW+Bd,IH+Bd),map(-Bd,IH+Bd)];
+      const area=Math.abs(corners.reduce((a,p,i)=>{const r=corners[(i+1)%4];return a+p[0]*r[1]-r[0]*p[1];},0))/2/(src.width*src.height);
+      return {corners, area, score:fill, sure: fill>0.88&&area>0.04&&touch<4, region:true, knownBack:true};
+    }
+  }
+  // light card border outside a coloured centre: find its outer edge (2 spots per side, so it can tilt)
+  const Lb=blur1(L,w,h), at=(x,y)=>{x=Math.max(0,Math.min(w-1,Math.round(x)));y=Math.max(0,Math.min(h-1,Math.round(y)));return Lb[y*w+x];};
+  const cx=(C[0][0]+C[1][0]+C[2][0]+C[3][0])/4, cy=(C[0][1]+C[1][1]+C[2][1]+C[3][1])/4;
+  const sh2=Math.min(Math.hypot(C[1][0]-C[0][0],C[1][1]-C[0][1]),Math.hypot(C[3][0]-C[0][0],C[3][1]-C[0][1]));
+  const edgeAt=(P0,P1,nx,ny,f0,f1)=>{
+    const maxO=Math.round(sh2*0.1), prof=[];
+    for(let o=0;o<=maxO+2;o++){ let s=0,n=0; for(let f=f0;f<=f1;f+=0.01){ s+=at(P0[0]+(P1[0]-P0[0])*f+nx*o,P0[1]+(P1[1]-P0[1])*f+ny*o); n++; } prof.push(s/n); }
+    let bo=-1, bd=0; const ds=[];
+    for(let o=2;o<=maxO;o++){ const dd=Math.abs(prof[o+1]-prof[o-1]); ds.push(dd); if(o>=Math.max(4,sh2*0.02)&&dd>bd){bd=dd;bo=o;} }
+    if(bo<0) return 0;
+    const band=prof.slice(2,bo-1); if(band.length<2) return 0;
+    const bmin=Math.min(...band), bmax=Math.max(...band), bmean=band.reduce((a,b)=>a+b,0)/band.length;
+    return (bd>=4&&bd>2.5*quantA(ds,0.5)&&bmax-bmin<30&&bmean>tL*0.8) ? bo : 0;
+  };
+  let grew=false; const found=[], sideInfo=[];
+  for(let k=0;k<4;k++){
+    const P0=C[k], P1=C[(k+1)%4], mx=(P0[0]+P1[0])/2, my=(P0[1]+P1[1])/2;
+    let nx=P1[1]-P0[1], ny=-(P1[0]-P0[0]); const nl=Math.hypot(nx,ny); nx/=nl; ny/=nl;
+    if((cx-mx)*nx+(cy-my)*ny>0){nx=-nx;ny=-ny;}
+    const Q0=C[(k+2)%4], Q1=C[(k+3)%4], D=Math.abs(((Q0[0]+Q1[0])/2-mx)*nx+((Q0[1]+Q1[1])/2-my)*ny);   // card size across this side
+    sideInfo.push({P0,P1,nx,ny,D});
+    const oa=edgeAt(P0,P1,nx,ny,0.2,0.4), ob=edgeAt(P0,P1,nx,ny,0.6,0.8);
+    if(!oa||!ob||Math.abs(oa-ob)>Math.max(4,0.6*Math.max(oa,ob))) continue;
+    const pa=[P0[0]+(P1[0]-P0[0])*0.3+nx*oa,P0[1]+(P1[1]-P0[1])*0.3+ny*oa], pb=[P0[0]+(P1[0]-P0[0])*0.7+nx*ob,P0[1]+(P1[1]-P0[1])*0.7+ny*ob];
+    lines[k]=[pa,pb]; grew=true; found.push({k,r:(oa+ob)/2/D});
+  }
+  // a printed border is the same width all round: copy it to sides where glare or shadow hid it
+  if(found.length>=2){
+    const rs=found.map(f=>f.r).sort((a,b)=>a-b), r=rs[Math.floor(rs.length/2)];
+    for(let k=0;k<4;k++){ if(found.some(f=>f.k===k)) continue;
+      const {P0,P1,nx,ny,D}=sideInfo[k], o=r*D;
+      lines[k]=[[P0[0]+nx*o,P0[1]+ny*o],[P1[0]+nx*o,P1[1]+ny*o]]; }
+  }
+  if(grew){ const G=[0,1,2,3].map(k=>meet(...lines[(k+3)%4],...lines[k])); if(G.every(Boolean)) C=G; }
+  const corners=portrait(orderQuad(C)).map(p=>[p[0]/sc,p[1]/sc]);
+  const area=Math.abs(corners.reduce((a,p,i)=>{const r=corners[(i+1)%4];return a+p[0]*r[1]-r[0]*p[1];},0))/2/(src.width*src.height);
+  const inFrame=corners.every(p=>p[0]>-2&&p[1]>-2&&p[0]<src.width+2&&p[1]<src.height+2);
+  return {corners, area, score:fill, sure: fill>0.88&&area>0.04&&inFrame&&touch<4, region:true};
 }
 
 // How far a photo is from straight-on: uneven opposite sides + squashed proportions. ~0 = straight.

@@ -1,4 +1,4 @@
-import { loadPhoto, detectCorners, findCard, skewOf, warp, shineMap, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from './process.js';
+import { loadPhoto, detectCorners, findCard, skewOf, orientLike, warp, shineMap, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from './process.js';
 const $ = id => document.getElementById(id);
 const FIN = { gloss: 'Reflection', matte: 'Matte' };
 const finishSelect = (v, auto) => {
@@ -134,6 +134,10 @@ async function buildSide(c, side) {
   if (!list.length) return;
   for (const s of list) if (!s.small) { await prepareShot(s); await yieldUI(); }
   const mi = mainIndex(c, side), main = list[mi];
+  for (const s of list) if (s !== main) {          // turn the angled photos the same way up as the main one
+    const ph = await loadPhoto(s.file), cr = orientLike(main.small, ph, s.corners);
+    if (cr !== s.corners) { s.corners = cr; s.small = warp(ph, cr, AW, AH); }
+  }
   const full = warp(await loadPhoto(main.file), main.corners, TW, TH);
   if (side === 'front') { c.blobs.front = await toBlob(full, 0.88); c.blobs.thumb = await toBlob(scaled(full, THW, THH), 0.8); }
   else { c.blobs.back = await toBlob(full, 0.88); c.blobs.backmask = await toBlob(backMaskFrom(full), 0.85); }
