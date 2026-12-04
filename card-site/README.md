@@ -3,12 +3,15 @@
 A shared online collection of 3D trading cards, built to hold 1,000–10,000 cards.
 
 - **Gallery** (`/`): thumbnail grid with search (name, number, character, set), rarity and finish filters, sorting, and infinite scroll. Filtered views have their own URL, so they can be shared.
-- **Card page** (`/card.html?id=…`): the 3D card with Turn, Auto-rotate and Light sliders, plus Flip, Sway and Reset. Two finishes: Matte (no shine) and Reflection (glossy coat with glare).
+- **Card page** (`/card.html?id=…`): the 3D card with Turn, Auto-rotate and Light sliders, plus Flip, Sway and Reset. Each card's reflections come from its own **shine map**, made from your photos, so shiny and matte parts of the card behave like the real thing. Cards with one photo use a finish instead: Matte or Reflection.
 - **Admin** (`/admin.html`, needs the admin token):
-  - Batch upload: drop many photos and each card is found and straightened in the browser.
-  - Low-confidence photos are flagged "Check corners".
-  - Number and name are read from file names like `BP01-012 Ultraman Geed.jpg`.
+  - Upload up to 3 photos per side for each card. Cards are found and straightened in the browser, and the angled photos give the shine map.
+  - Photos are grouped into cards by file name, by every 3 photos, or one photo per card.
+  - Low-confidence photos get a yellow outline: fix them with *Corners*.
+  - Number and name are read from file names like `BP01-012 Ultraman Geed 1.jpg`.
   - Edit or delete existing cards.
+
+The site starts empty: add your cards from the admin page.
 
 Everything runs on Cloudflare's free tier:
 
@@ -73,13 +76,13 @@ npm run deploy
 
 The site is now at `https://card-site.pages.dev`. Open `/admin.html` and sign in with your token.
 
-6. (Optional) Add the two starter cards:
+**Later updates:** run `npm run deploy` again.
+
+**Already deployed before shine maps were added?** Run this once to add the new columns:
 
 ```bash
-SITE=https://card-site.pages.dev ADMIN_TOKEN=your-token npm run seed
+npm run db:upgrade:remote
 ```
-
-**Later updates:** run `npm run deploy` again.
 
 **Own domain:** Cloudflare dashboard → Workers & Pages → card-site → Custom domains.
 
@@ -89,10 +92,23 @@ SITE=https://card-site.pages.dev ADMIN_TOKEN=your-token npm run seed
 
 ## Adding cards
 
-- Shoot each card flat on a plain table, from straight above, with the card filling a good part of the frame.
-- **Fronts only** mode uses the standard red back for every card. This is best for normal cards, and the standard back looks cleaner than a back photo.
-- **Front + back pairs** mode pairs files in file-name order: 1st front, 2nd back, 3rd front, and so on. Use it only for cards with a different back.
-- Tiles marked **Check corners** need a look: open *Adjust corners* and drag the dots onto the card's corners.
+**The 3-photo routine** (per side):
+
+1. Put the card flat on a **plain table, mid-grey or dark** (not white: a light card on a white table is hard to find). One lamp on the right, low (about 45°). No flash, no zoom.
+2. **Photo 1:** straight down, card filling most of the frame. This is the sharp picture people see.
+3. **Photo 2:** from the left, tilted 35–45°, so the lamp's glare shows on the card.
+4. **Photo 3:** from the right, tilted 35–45°. Don't move the card or the lamp between photos.
+5. Only shoot the back if it differs from the standard back.
+
+Where the glare shows up in one photo but not the others, the card is shiny; where it doesn't change, it's matte. Glare that never reaches part of the card is filled in from the area around it, so let the glare cover as much of the card as you can.
+
+**Grouping photos into cards** (the *Group photos* menu):
+
+- **By file name:** `BP01-012 Ultraman Geed 1.jpg`, `… 2.jpg`, `… 3.jpg`, and `BP01-012 Ultraman Geed back 1.jpg` for the back. The number at the end is ignored; "back" marks back photos.
+- **Every 3 photos = 1 card:** for phone photos (`IMG_…`), taken in order: 1st card's 3 photos, then the next card's.
+- **Every photo = 1 card:** one photo per card, with the finish you pick (Matte or Reflection).
+
+Each card shows its photos with a **Main** badge on the straightest one (the picture people see) and a preview of the shine map (white = shiny). You can add or remove photos, pick another main photo, or fix corners before uploading. *Shine from photos* can be switched to Matte or Reflection per card.
 
 ## Run and test locally
 

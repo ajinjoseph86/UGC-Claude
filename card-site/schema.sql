@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS cards (
   thumb_key    TEXT NOT NULL,
   back_key     TEXT,
   backmask_key TEXT,
+  shine_key    TEXT,              -- per-card shine map made from the angled photos (front)
+  back_shine_key TEXT,            -- same for the back
   created_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_cards_created ON cards(created_at DESC, id);

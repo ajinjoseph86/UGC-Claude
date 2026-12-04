@@ -20,7 +20,7 @@ if (document.referrer && new URL(document.referrer).origin === location.origin &
     const c = await r.json();
     if (!r.ok) throw new Error(c.error || 'Could not load the card.');
     $('name').textContent = c.name; document.title = c.name;
-    $('meta').textContent = [c.number, c.rarity, FINISH[c.finish]?.label, c.character].filter(Boolean).join(' · ');
+    $('meta').textContent = [c.number, c.rarity, c.shine ? 'Shine from photos' : FINISH[c.finish]?.label, c.character].filter(Boolean).join(' · ');
     await v.show(c);
     document.body.dataset.ready = '1';
   } catch (e) {

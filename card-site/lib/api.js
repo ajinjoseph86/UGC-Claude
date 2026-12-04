@@ -61,6 +61,7 @@ export function toCard(env, r) {
     rarity: r.rarity, finish: r.finish, created_at: r.created_at,
     thumb: imgUrl(env, r.thumb_key), front: imgUrl(env, r.front_key),
     back: imgUrl(env, r.back_key), backMask: imgUrl(env, r.backmask_key),
+    shine: imgUrl(env, r.shine_key), backShine: imgUrl(env, r.back_shine_key),
   };
 }
 
@@ -70,4 +71,4 @@ export function newId(meta) {
   return `${slug}-${rand}`;
 }
 
-export const objectKeys = r => [r.front_key, r.thumb_key, r.back_key, r.backmask_key].filter(Boolean);
+export const objectKeys = r => [r.front_key, r.thumb_key, r.back_key, r.backmask_key, r.shine_key, r.back_shine_key].filter(Boolean);

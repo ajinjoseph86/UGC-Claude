@@ -21,8 +21,8 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 const frag = `
-uniform sampler2D uFront,uBack,uBackMask; uniform vec2 uSize;
-uniform float uGloss; uniform vec3 uKey;
+uniform sampler2D uFront,uBack,uBackMask,uShine,uBackShine; uniform vec2 uSize;
+uniform float uGloss,uUseShine,uUseBackShine; uniform vec3 uKey;
 varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN;
 
 vec3 toLin(vec3 c){return pow(c,vec3(2.2));}
@@ -50,13 +50,15 @@ void main(){
   vec3 col;
   if(vObjN.z > 0.5){                      // FRONT
     vec3 base = toLin(texture2D(uFront,uv).rgb);
+    // shine map from the card's own photos (per spot), otherwise one finish for the whole card
+    float uG = uUseShine > 0.5 ? mix(0.12, 1.0, texture2D(uShine,uv).r) : uGloss;
     col = base*diff;
     float bx = (dot(Rf.xy,kd) - 0.35)*2.4 + dot(uv-0.5,kd)*0.9;
     float band = exp(-bx*bx*6.0);
-    col += band * vec3(0.5) * 0.25 * uGloss;                 // sheen band where the light lines up
-    col += (env(Rf) * fres * 0.9 + env(Rf) * 0.06) * mix(0.25, 1.0, uGloss);
-    col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),24.0) * 0.35 * uGloss;
-    col += vec3(0.05) * max(dot(N,L),0.0) * (1.0-uGloss);     // soft paper sheen for matte
+    col += band * vec3(0.5) * 0.25 * uG;                 // sheen band where the light lines up
+    col += (env(Rf) * fres * 0.9 + env(Rf) * 0.06) * mix(0.25, 1.0, uG);
+    col += vec3(1.0,0.97,0.92) * pow(max(dot(Rf,L),0.0),24.0) * 0.35 * uG;
+    col += vec3(0.05) * max(dot(N,L),0.0) * (1.0-uG);     // soft paper sheen for matte
     col *= 0.85 + 0.3*smoothstep(-0.7,0.7,dot(uv-0.5,kd)*2.0);
   } else if(vObjN.z < -0.5){              // BACK (mirror u so text reads correctly)
     vec2 buv = vec2(1.0-uv.x, uv.y);
@@ -68,7 +70,7 @@ void main(){
     vec3 Nb = normalize(N + 0.12*(vec3(-dx,-dy,0.0)));
     vec3 Rb = reflect(-V,Nb);
     col = base*diff;
-    float gm = smoothstep(0.6,0.8,m);
+    float gm = uUseBackShine > 0.5 ? 0.55*texture2D(uBackShine,buv).r : smoothstep(0.6,0.8,m);
     col += env(Rb)*(fres*0.9+0.02) + max(env(Rb)-vec3(0.2),0.0)*0.5*gm;
     vec2 kb = vec2(-kd.x,kd.y);
     float bb = (dot(Rb.xy,kb) - 0.35)*2.4 + dot(buv-0.5,kb)*0.9;
@@ -108,11 +110,13 @@ export function createViewer(canvas, { onTurn } = {}) {
     if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; res(t);
   }, undefined, () => rej(new Error('Could not load ' + src))));
 
+  const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
   const mat = new THREE.ShaderMaterial({
     vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide,
     uniforms: {
-      uFront: { value: null }, uBack: { value: null }, uBackMask: { value: null },
-      uSize: { value: new THREE.Vector2(W, H) }, uGloss: { value: 1 }, uKey: { value: new THREE.Vector3() },
+      uFront: { value: null }, uBack: { value: null }, uBackMask: { value: null }, uShine: { value: blank }, uBackShine: { value: blank },
+      uSize: { value: new THREE.Vector2(W, H) }, uGloss: { value: 1 }, uUseShine: { value: 0 }, uUseBackShine: { value: 0 },
+      uKey: { value: new THREE.Vector3() },
     },
   });
   const card = new THREE.Mesh(cardGeometry(), mat);
@@ -159,10 +163,13 @@ export function createViewer(canvas, { onTurn } = {}) {
   const api = {
     async show(c) {
       const seq = ++loadSeq;
-      const [f, b, bm] = await Promise.all([tex(c.front), tex(c.back || STANDARD_BACK), tex(c.backMask || STANDARD_BACKMASK, false)]);
-      if (seq !== loadSeq) { f.dispose(); b.dispose(); bm.dispose(); return; }
-      for (const k of ['uFront', 'uBack', 'uBackMask']) mat.uniforms[k].value?.dispose();
-      mat.uniforms.uFront.value = f; mat.uniforms.uBack.value = b; mat.uniforms.uBackMask.value = bm;
+      const [f, b, bm, sh, bs] = await Promise.all([tex(c.front), tex(c.back || STANDARD_BACK), tex(c.backMask || STANDARD_BACKMASK, false),
+        c.shine ? tex(c.shine, false) : blank, c.back && c.backShine ? tex(c.backShine, false) : blank]);
+      const got = { uFront: f, uBack: b, uBackMask: bm, uShine: sh, uBackShine: bs };
+      if (seq !== loadSeq) { for (const t of Object.values(got)) if (t !== blank) t.dispose(); return; }
+      for (const [k, t] of Object.entries(got)) { const old = mat.uniforms[k].value; if (old && old !== blank) old.dispose(); mat.uniforms[k].value = t; }
+      mat.uniforms.uUseShine.value = sh !== blank ? 1 : 0;
+      mat.uniforms.uUseBackShine.value = bs !== blank ? 1 : 0;
       api.setFinish(c.finish);
       tFlip = Math.round(tFlip / (2 * Math.PI)) * 2 * Math.PI;
       card.visible = true;

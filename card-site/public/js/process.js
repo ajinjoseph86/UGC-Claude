@@ -51,8 +51,9 @@ function blur1(a,w,h){ // two passes of 3x3 box ~ small gaussian
     s=o; }
   return s;
 }
-let lastScore=0;
-export function detectCorners(src){
+let lastScore=0, lastSupport=0, plainBg=false;
+// relaxed=true also accepts a card shot at an angle (squashed, trapezoid outline)
+export function detectCorners(src,relaxed=false){
   const G=grads(src,480), {w,h,gx,gy,mag}=G, N=w*h;
   const sorted=Float32Array.from(mag).sort(), thr=sorted[Math.floor(N*0.9)]||1;
   // Hough with gradient-direction voting
@@ -79,7 +80,7 @@ export function detectCorners(src){
   const support=(p,q)=>{const n=Math.max(5,Math.round(Math.hypot(q[0]-p[0],q[1]-p[1]))); let ok=0,tot=0;
     for(let k=0;k<n;k++){const f=0.05+0.9*k/(n-1), x=Math.round(p[0]+(q[0]-p[0])*f), y=Math.round(p[1]+(q[1]-p[1])*f); tot++;
       if(x>=0&&y>=0&&x<w&&y<h&&ED[y*w+x]) ok++;} return ok/tot;};
-  const par=(p,q)=>Math.abs(Math.sin(p.t-q.t))<0.17;
+  const par=(p,q)=>Math.abs(Math.sin(p.t-q.t))<(relaxed?0.36:0.17);
   const cands=[];
   for(let i=0;i<peaks.length;i++)for(let j=i+1;j<peaks.length;j++){ if(!par(peaks[i],peaks[j])) continue;
     for(let k=0;k<peaks.length;k++)for(let l=k+1;l<peaks.length;l++){
@@ -89,11 +90,11 @@ export function detectCorners(src){
       if(P.some(p=>!p||p[0]<-w*.05||p[0]>w*1.05||p[1]<-h*.05||p[1]>h*1.05)) continue;
       const sd=m=>Math.hypot(P[(m+1)%4][0]-P[m][0],P[(m+1)%4][1]-P[m][1]);
       const s1=(sd(0)+sd(2))/2, s2=(sd(1)+sd(3))/2; if(Math.min(s1,s2)<Math.min(w,h)*0.15) continue;
-      const ratio=Math.min(s1,s2)/Math.max(s1,s2); if(Math.abs(ratio-0.716)>0.14) continue;
+      const ratio=Math.min(s1,s2)/Math.max(s1,s2); if(relaxed ? (ratio<0.4||ratio>0.86) : Math.abs(ratio-0.716)>0.14) continue;
       const sup=[0,1,2,3].map(m=>support(P[m],P[(m+1)%4]));
       const mean=(sup[0]+sup[1]+sup[2]+sup[3])/4, mn=Math.min(...sup);
       const area=Math.abs(P.reduce((a,p,m)=>{const q=P[(m+1)%4];return a+p[0]*q[1]-q[0]*p[1];},0))/2/N;
-      cands.push({P,area,score:mean+0.5*mn-2.5*Math.abs(ratio-0.716)+0.3*Math.min(area,0.6),mn,lines:[peaks[i],peaks[j],peaks[k],peaks[l]]});
+      cands.push({P,area,score:mean+0.5*mn-(relaxed?0:2.5*Math.abs(ratio-0.716))+(relaxed?0.6:0.3)*Math.min(area,0.6),mn,lines:[peaks[i],peaks[j],peaks[k],peaks[l]]});
     }}
   if(!cands.length) return null;
   const pick=cands.reduce((a,b)=>b.score>a.score?b:a);
@@ -103,6 +104,12 @@ export function detectCorners(src){
   // and neutral (the card's white edge, not table), move that side out to it
   const bL=(()=>{const v=[];const m=Math.max(2,Math.round(Math.min(w,h)*0.03));
     for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(x<m||y<m||x>=w-m||y>=h-m)v.push(G.L[y*w+x]);v.sort((p,q)=>p-q);return v[v.length>>1];})();
+  // background colour (the table), from the photo's outer ring, to tell card from table
+  const rgb=(()=>{const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(src,0,0,w,h);return g.getImageData(0,0,w,h).data;})();
+  const bg=(()=>{const m=Math.max(2,Math.round(Math.min(w,h)*0.03)),v=[[],[],[]];
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(x<m||y<m||x>=w-m||y>=h-m){const i=(y*w+x)*4;v[0].push(rgb[i]);v[1].push(rgb[i+1]);v[2].push(rgb[i+2]);}
+    return v.map(a=>{a.sort((p,q)=>p-q);return a[a.length>>1];});})();
+  const notTable=(x,y)=>{const i=(y*w+x)*4;return Math.hypot(rgb[i]-bg[0],rgb[i+1]-bg[1],rgb[i+2]-bg[2]);};
   let sides=pick.lines.slice();
   const P0=pick.P, ccx=(P0[0][0]+P0[1][0]+P0[2][0]+P0[3][0])/4, ccy=(P0[0][1]+P0[1][1]+P0[2][1]+P0[3][1])/4;
   const shortSide=Math.min(Math.hypot(P0[1][0]-P0[0][0],P0[1][1]-P0[0][1]),Math.hypot(P0[2][0]-P0[1][0],P0[2][1]-P0[1][1]));
@@ -114,7 +121,7 @@ export function detectCorners(src){
       const same=Math.abs(Math.sin(q.t-ln.t))<0.06; if(!same) continue;
       const flipQ=Math.cos(q.t-ln.t)<0; const qr=flipQ?-q.r:q.r;    // express q with ln's angle
       const off=(qr-ln.r)*(cs>0?-1:1);                               // >0 means outward
-      if(off<1.5||off>shortSide*0.09) continue;
+      if(off<1.5||off>shortSide*0.5) continue;
       // sample the strip between the two lines along the side
       const EP=[[3,0],[1,2],[0,1],[2,3]][k], A=P0[EP[0]], B=P0[EP[1]]; const nx=Math.cos(ln.t)*(cs>0?-1:1), ny=Math.sin(ln.t)*(cs>0?-1:1);
       let sum=0,n=0,sup=0;
@@ -122,12 +129,57 @@ export function detectCorners(src){
         const xi=Math.round(x),yi=Math.round(y); if(xi<0||yi<0||xi>=w||yi>=h) continue; sum+=G.L[yi*w+xi]; n++;
         const xo=Math.round(x+nx*off*0.5), yo=Math.round(y+ny*off*0.5); if(xo>=0&&yo>=0&&xo<w&&yo<h&&ED[yo*w+xo]) sup++;}
       if(!n) continue;
-      if(sum/n>bL+15 && sup/n>0.35 && (!bestO||off>bestO.off)) bestO={t:ln.t,r:ln.r+off*(cs>0?-1:1),off};
+      // thin light strip = the card's white border; wider strip = more card (a printed line was picked
+      // instead of the real edge): every depth of the strip must look unlike the table
+      let ok = off<=shortSide*0.09 && sum/n>bL+15 && sup/n>0.35;
+      if(!ok && sup/n>0.45){
+        let cardLike=0,tot=0;
+        for(const dep of [0.2,0.5,0.8]) for(let f=0.1;f<=0.9;f+=0.05){
+          const xi=Math.round(A[0]+(B[0]-A[0])*f+nx*off*dep), yi=Math.round(A[1]+(B[1]-A[1])*f+ny*off*dep);
+          if(xi<0||yi<0||xi>=w||yi>=h) continue; tot++; if(notTable(xi,yi)>28) cardLike++; }
+        ok = tot>0 && cardLike/tot>0.85;
+      }
+      if(ok && (!bestO||off>bestO.off)) bestO={t:ln.t,r:ln.r+off*(cs>0?-1:1),off};
     }
     if(bestO) sides[k]={t:bestO.t,r:bestO.r};
   }
-  const PP=[inter(sides[0],sides[2]),inter(sides[2],sides[1]),inter(sides[1],sides[3]),inter(sides[3],sides[0])];
-  let P=(PP.every(Boolean)?PP:pick.P).map(p=>[p[0]/G.sc,p[1]/G.sc]);
+  // On a plain table: grow each side outward while the pixels just beyond it are still card.
+  // This fixes outlines that stopped at a strong printed line inside the card.
+  const ringM=Math.max(2,Math.round(Math.min(w,h)*0.03)); let ringN=0,ringT=0;
+  for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2)if(x<ringM||y<ringM||x>=w-ringM||y>=h-ringM){ringN++; if(notTable(x,y)<28) ringT++;}
+  plainBg = ringN>0 && ringT/ringN>0.8;
+  const quad=()=>{const Q=[inter(sides[0],sides[2]),inter(sides[2],sides[1]),inter(sides[1],sides[3]),inter(sides[3],sides[0])];return Q.every(Boolean)?Q:null;};
+  if(plainBg){
+    const reach=(A,B,nx,ny,f0,f1)=>{           // how far past the side the card continues, over part of the side
+      let off=0;
+      for(let o=1;o<Math.max(w,h);o++){
+        let card=0,tot=0;
+        for(let f=f0;f<=f1+1e-9;f+=0.03){const xi=Math.round(A[0]+(B[0]-A[0])*f+nx*o), yi=Math.round(A[1]+(B[1]-A[1])*f+ny*o);
+          if(xi<0||yi<0||xi>=w||yi>=h) continue; tot++; if(notTable(xi,yi)>28) card++;}
+        if(!tot||card/tot<0.35) break; off=o;
+      }
+      return off;
+    };
+    for(let iter=0;iter<4;iter++){
+      const Q=quad(); if(!Q) break; let moved=false;
+      const qx=(Q[0][0]+Q[1][0]+Q[2][0]+Q[3][0])/4, qy=(Q[0][1]+Q[1][1]+Q[2][1]+Q[3][1])/4;
+      for(let k=0;k<4;k++){
+        const ln=sides[k], sg=(qx*Math.cos(ln.t)+qy*Math.sin(ln.t)-ln.r)>0?-1:1, nx=Math.cos(ln.t)*sg, ny=Math.sin(ln.t)*sg;
+        const EP=[[3,0],[1,2],[0,1],[2,3]][k], A=Q[EP[0]], B=Q[EP[1]];
+        const oa=reach(A,B,nx,ny,0.1,0.3), ob=reach(A,B,nx,ny,0.7,0.9);
+        if(oa<2&&ob<2) continue;
+        // new side through the two grown points (lets the side tilt onto the real edge)
+        const pa=[A[0]+(B[0]-A[0])*0.2+nx*oa, A[1]+(B[1]-A[1])*0.2+ny*oa], pb=[A[0]+(B[0]-A[0])*0.8+nx*ob, A[1]+(B[1]-A[1])*0.8+ny*ob];
+        const dx=pb[0]-pa[0], dy=pb[1]-pa[1], L=Math.hypot(dx,dy); if(L<1) continue;
+        const t=Math.atan2(dx/L,-dy/L);
+        sides[k]={t, r:pa[0]*Math.cos(t)+pa[1]*Math.sin(t)}; moved=true;
+      }
+      if(!moved) break;
+    }
+  }
+  const PP=quad();
+  if(PP) lastSupport=[0,1,2,3].reduce((a,m)=>a+support(PP[m],PP[(m+1)%4]),0)/4;
+  let P=(PP||pick.P).map(p=>[p[0]/G.sc,p[1]/G.sc]);
   // order: top-left, top-right, bottom-right, bottom-left
   const cx=P.reduce((a,p)=>a+p[0],0)/4, cy=P.reduce((a,p)=>a+p[1],0)/4;
   P.sort((a,b)=>Math.atan2(a[1]-cy,a[0]-cx)-Math.atan2(b[1]-cy,b[0]-cx));   // clockwise from top-left-ish
@@ -227,10 +279,86 @@ export function backMaskFrom(cv){
 
 // Find the card and say how sure we are. A card shot as advised fills a good part of the frame
 // and gives a strong, clean outline; anything else is flagged for a human check.
-export function findCard(src){
-  lastScore=0;
-  const corners=detectCorners(src);
+// Straight shots are tried first; angled shots (squashed outline) get a second, looser pass.
+function runFind(src,relaxed){
+  lastScore=0; lastSupport=0; plainBg=false;
+  const corners=detectCorners(src,relaxed);
   if(!corners) return {corners:null,sure:false,area:0,score:0};
   const area=Math.abs(corners.reduce((a,p,i)=>{const q=corners[(i+1)%4];return a+p[0]*q[1]-q[0]*p[1];},0))/2/(src.width*src.height);
-  return {corners,area,score:lastScore,sure:area>=0.12&&lastScore>=1.4};
+  // sure: strong outline, or on a plain table the grown outline is backed by edges all round
+  return {corners,area,score:lastScore,sure:area>=0.08&&(lastScore>=1.4||(plainBg&&lastSupport>=0.8))};
+}
+export function findCard(src){
+  const a=runFind(src,false); if(a.sure) return a;
+  const b=runFind(src,true);
+  return (b.sure||(!a.corners&&b.corners)||b.score>a.score) ? b : a;
+}
+
+// How far a photo is from straight-on: uneven opposite sides + squashed proportions. ~0 = straight.
+export function skewOf(c){
+  const d=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const t=d(c[0],c[1]), r=d(c[1],c[2]), b=d(c[2],c[3]), l=d(c[3],c[0]);
+  return Math.abs(Math.log(l/r))+Math.abs(Math.log(t/b))+Math.abs(Math.log(((t+b)/(l+r))/0.716));
+}
+
+// ---------- shine map ----------
+// Light that bounces off the card's surface (glare) depends on the viewing angle; the printed colours
+// do not. So two straightened shots from different angles, under the same fixed lamp, differ only where
+// the surface is shiny. That difference, normalised, is the card's shine map (0 = matte, 1 = very shiny).
+export const AW=450, AH=629;     // analysis size
+function lumOf(canvas){
+  const d=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data, L=new Float32Array(AW*AH);
+  for(let i=0;i<L.length;i++) L[i]=d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114;
+  return L;
+}
+function quantile(vals,q){ if(!vals.length) return 0; const a=Float32Array.from(vals).sort(); return a[Math.min(a.length-1,Math.floor(q*a.length))]; }
+// main: straightened straight-on shot (or null); angled: straightened angled shots. All AW x AH canvases.
+function maxFilter(a,W,H,r,step,min){        // 1-D running max (or min) along rows (step 1) or columns (step W)
+  const o=new Float32Array(a.length), n=step===1?W:H, lines=step===1?H:W, d=r>8?2:1;
+  for(let l=0;l<lines;l++){ const base=step===1?l*W:l;
+    for(let i=0;i<n;i++){ let m=min?Infinity:-Infinity; const a0=Math.max(0,i-r), a1=Math.min(n-1,i+r);
+      for(let j=a0;j<=a1;j+=d){ const v=a[base+j*step]; if(min?v<m:v>m) m=v; } o[base+i*step]=m; } }
+  return o;
+}
+export function shineMap(main,angled){
+  // every pair of photos: glare that shows in any one of them stands out against the others
+  const shots=[...(main?[main]:[]),...angled].map(lumOf), pairs=[];
+  for(let i=0;i<shots.length;i++) for(let j=i+1;j<shots.length;j++) pairs.push([shots[i],shots[j]]);
+  if(!pairs.length) return null;
+  const N=AW*AH, pad=Math.round(AW*0.03);
+  const inside=i=>{const x=i%AW,y=(i/AW)|0;return x>=pad&&y>=pad&&x<AW-pad&&y<AH-pad;};
+  const raw=new Float32Array(N), clip=new Uint8Array(N);
+  for(const [A0,B0] of pairs){
+    const A=blur(A0,AW,AH,3), B=blur(B0,AW,AH,3);
+    // match exposure (phones change it between shots) using pixels without glare or clipping
+    const rs=[]; for(let i=0;i<N;i+=5){ if(inside(i)&&A[i]>25&&A[i]<235&&B[i]>25&&B[i]<235) rs.push(A[i]/B[i]); }
+    const k=quantile(rs,0.5)||1;
+    for(let i=0;i<N;i++){ const v=Math.abs(A[i]-k*B[i]); if(v>raw[i]) raw[i]=v;
+      // blown out in one shot only (after exposure match): glare too bright to measure
+      if((A0[i]>250&&k*B0[i]<A0[i]-20)||(B0[i]>250&&A0[i]<k*B0[i]-20)) clip[i]=1; }
+  }
+  for(let i=0;i<N;i++) raw[i]=inside(i)?Math.max(0,raw[i]-6):0;
+  // upper envelope of the glare: a matte area next to glare counts as "seen" (and reads as matte)
+  const E=blur(maxFilter(maxFilter(raw,AW,AH,40,1),AW,AH,40,AW),AW,AH,30); let Emax=0; for(let i=0;i<N;i++) if(E[i]>Emax) Emax=E[i];
+  const all=[]; for(let i=0;i<N;i+=3) if(inside(i)) all.push(raw[i]);
+  const g=Math.min(1,Math.max(0,(quantile(all,0.99)-12)/58));          // how strong the glare got: matte cards stay near 0
+  const sm=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
+  const w=new Float32Array(N), rel=new Float32Array(N), cov=[];
+  for(let i=0;i<N;i++){ w[i]=Emax>0?sm(0.15,0.4,E[i]/Emax):0; rel[i]=raw[i]/(E[i]+2); if(w[i]>0.5&&i%3===0) cov.push(rel[i]); }
+  const norm=quantile(cov,0.9)||1;
+  const s=new Float32Array(N), sc=[];
+  for(let i=0;i<N;i++){ s[i]=(clip[i]&&w[i]>0.3?1:Math.min(1,rel[i]/norm))*g; if(w[i]>0.5&&i%3===0) sc.push(s[i]); }
+  // glare never reached here: assume it is like the seen area around the glare's rim
+  const rim=[]; for(let i=0;i<N;i+=3) if(w[i]>0.5&&w[i]<0.95) rim.push(s[i]);
+  const fill=rim.length>200?quantile(rim,0.5):quantile(sc,0.5);
+  for(let i=0;i<N;i++) s[i]=w[i]*s[i]+(1-w[i])*fill;
+  // shine belongs to areas (varnish, foil), not to thin printed lines: close small dark gaps, then soften
+  const cl=maxFilter(maxFilter(s,AW,AH,6,1),AW,AH,6,AW);
+  const out=blur(maxFilter(maxFilter(cl,AW,AH,6,1,true),AW,AH,6,AW,true),AW,AH,3);
+  const c=document.createElement('canvas'); c.width=AW; c.height=AH;
+  const g2=c.getContext('2d'), od=g2.createImageData(AW,AH);
+  for(let i=0;i<N;i++){ const v=Math.round(Math.min(1,Math.max(0,out[i]))*255); od.data[i*4]=od.data[i*4+1]=od.data[i*4+2]=v; od.data[i*4+3]=255; }
+  g2.putImageData(od,0,0);
+  let covered=0; for(let i=0;i<N;i++) if(w[i]>0.5) covered++;
+  return {canvas:c, strength:g, coverage:covered/N, typical:fill};
 }
