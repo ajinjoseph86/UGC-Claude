@@ -59,7 +59,8 @@ async function fillSlot(side, i, file) {
     const photo = await loadPhoto(file);
     const r = findCard(photo);
     s.found = r.sure; s.knownBack = side === 'back' && !!r.knownBack;
-    s.corners = r.corners || [[photo.width * .15, photo.height * .15], [photo.width * .85, photo.height * .15], [photo.width * .85, photo.height * .85], [photo.width * .15, photo.height * .85]];
+    if (!r.corners) throw new Error("Couldn't find the card in that photo. Retake it on a plain table with the whole card in view.");
+    s.corners = r.corners;
     await finishShot(s, photo);
   } catch (e) { slots[side][i] = null; err = e.message; }
   s.busy = false; drawSlots();
@@ -95,15 +96,12 @@ function photoTile(side, i) {
     }));
     return el;
   }
-  const el = tile('', 'filled' + (s.corners && !s.found ? ' bad' : ''));
+  const el = tile('', 'filled');
   el.querySelector('span').remove();
   if (s.url) { const img = new Image(); img.src = s.url; img.alt = `${side} photo ${i + 1}`; el.append(img); }
   if (s.busy) { const b = document.createElement('span'); b.className = 'busy'; b.textContent = 'Reading…'; el.append(b); return el; }
   el.append(removeBtn(() => { if (s.url) URL.revokeObjectURL(s.url); slots[side][i] = null; })); el.onclick = e => e.preventDefault();
-  if (!s.found) {     // only when the card wasn't found for sure
-    const fix = document.createElement('button'); fix.className = 'fix'; fix.textContent = 'Fix corners';
-    fix.onclick = e => { e.preventDefault(); openEditor(s); }; el.append(fix);
-  }
+
   return el;
 }
 function videoTile(side) {
