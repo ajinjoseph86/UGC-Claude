@@ -32,9 +32,15 @@ def make(name, front_path, truth, glare_strength=235, back=None):
     with_glare = base + glare_strength * glare * truth[..., None]
     H = 1240; Wd = 888; cx, cy = 750, 1000
     straight = [[cx - Wd / 2 + 6, cy - H / 2], [cx + Wd / 2 + 3, cy - H / 2 + 4], [cx + Wd / 2, cy + H / 2], [cx - Wd / 2 - 2, cy + H / 2 - 3]]
-    w2 = Wd * 0.77                                              # ~40 degree tilt
-    left = [[cx - w2 / 2, cy - H * 0.54], [cx + w2 / 2, cy - H * 0.46], [cx + w2 / 2, cy + H * 0.46], [cx - w2 / 2, cy + H * 0.54]]
-    right = [[cx - w2 / 2, cy - H * 0.46], [cx + w2 / 2, cy - H * 0.54], [cx + w2 / 2, cy + H * 0.54], [cx - w2 / 2, cy + H * 0.46]]
+    # ~40 degree tilt, projected like a real phone camera (focal length 0.8 x the long side)
+    f = 1600.0; Z = f * 88 / H
+    def tilt(deg):
+        a = np.radians(deg); q = []
+        for X, Y in [(-31.5, -44), (31.5, -44), (31.5, 44), (-31.5, 44)]:
+            x, z = X * np.cos(a), Z + X * np.sin(a)
+            q.append([cx + f * x / z, cy + f * Y / z])
+        return q
+    left, right = tilt(40), tilt(-40)
     cv2.imwrite(f'{OUT}/{name} 1.jpg', shot(base, straight, 1.0, 1), [cv2.IMWRITE_JPEG_QUALITY, 90])
     cv2.imwrite(f'{OUT}/{name} 2.jpg', shot(with_glare, left, 0.9, 2), [cv2.IMWRITE_JPEG_QUALITY, 90])
     cv2.imwrite(f'{OUT}/{name} 3.jpg', shot(base, right, 1.07, 3), [cv2.IMWRITE_JPEG_QUALITY, 90])

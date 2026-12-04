@@ -288,11 +288,27 @@ function runFind(src,relaxed){
   // sure: strong outline, or on a plain table the grown outline is backed by edges all round
   return {corners,area,score:lastScore,sure:area>=0.08&&(lastScore>=1.4||(plainBg&&lastSupport>=0.8))};
 }
+// The real width/height of the rectangle a quad shows, with perspective taken out (typical phone lens).
+// A card is 63/88 = 0.716; a cut-out missing a strip of the card comes out wider or narrower.
+function trueAspect(c,w,h){
+  const A=[],B=[], P=[[0,0],[1,0],[1,1],[0,1]];
+  for(let i=0;i<4;i++){ const [X,Y]=P[i], [x,y]=c[i]; A.push([X,Y,1,0,0,0,-x*X,-x*Y]); B.push(x); A.push([0,0,0,X,Y,1,-y*X,-y*Y]); B.push(y); }
+  const v=solve(A,B); if(!v) return 99;
+  const f=0.8*Math.max(w,h), cx=w/2, cy=h/2, col=k=>{ const a=[v[k],v[3+k],k<2?v[6+k]:1]; return [(a[0]-cx*a[2])/f,(a[1]-cy*a[2])/f,a[2]]; };
+  return Math.hypot(...col(0))/Math.hypot(...col(1));
+}
 export function findCard(src){
-  const r=segmentCard(src); if(r&&r.sure) return r;
+  const r=segmentCard(src);
+  if(r&&r.sure&&r.knownBack) return r;
   const a=runFind(src,false); let out=a;
   if(!a.sure){ const b=runFind(src,true); out=(b.sure||(!a.corners&&b.corners)||b.score>a.score) ? b : a; }
   if(out.corners) out.corners=portrait(out.corners);
+  if(r&&r.sure){
+    // both found a card: keep the one shaped more like a real card (63 x 88, allowing for perspective)
+    const inFrame=c=>c.every(p=>p[0]>-2&&p[1]>-2&&p[0]<src.width+2&&p[1]<src.height+2);
+    const off=c=>Math.abs(Math.log(trueAspect(c,src.width,src.height)/0.716));
+    if(!out.sure||!out.corners||!inFrame(out.corners)||off(r.corners)<=off(out.corners)+0.015) return r;
+  }
   return out;
 }
 // Which way up: try the 4 ways of reading the outline and keep the one that best matches the main photo.
@@ -365,7 +381,9 @@ export function segmentCard(src){
   const tA=quantA(ring.map(i=>A[i]),0.5), tB=quantA(ring.map(i=>B[i]),0.5), tL=quantA(ring.map(i=>L[i]),0.75);
   const dist=i=>Math.hypot(A[i]-tA,B[i]-tB);
   const thr=Math.max(10,quantA(ring.map(dist),0.98)+5);
-  let mask=new Float32Array(N); for(let i=0;i<N;i++) mask[i]=(dist(i)>thr||L[i]<tL*0.45)?1:0;
+  // card = more colourful than the table, much darker, or clearly lighter (a light card on a grey table)
+  let tHi=quantA(ring.map(i=>L[i]),0.98)+Math.max(25,(255-tL)*0.35); if(tHi>235||tL>170) tHi=Infinity;   // light table: glare would read as lighter, so only for grey/dark tables
+  let mask=new Float32Array(N); for(let i=0;i<N;i++) mask[i]=(dist(i)>thr||L[i]<tL*0.45||L[i]>tHi)?1:0;
   // close small gaps (thin light lines inside the card), then drop specks
   mask=maxFilter(maxFilter(mask,w,h,2,1),w,h,2,w); mask=maxFilter(maxFilter(mask,w,h,2,1,true),w,h,2,w,true);
   // largest connected patch
@@ -376,6 +394,14 @@ export function segmentCard(src){
       if(y>0&&mask[j-w]&&!lab[j-w]){lab[j-w]=cur;q[qt++]=j-w;} if(y<h-1&&mask[j+w]&&!lab[j+w]){lab[j+w]=cur;q[qt++]=j+w;} }
     if(n>bestN){bestN=n;best=cur;} }
   if(bestN<N*0.03) return null;
+  // light parts inside the card (white text, silver foil) read as table: count enclosed holes as card
+  let inside=bestN; {
+    const out=new Uint8Array(N), st=new Int32Array(N); let sp=0;
+    const push=j=>{ if(!out[j]&&lab[j]!==best){ out[j]=1; st[sp++]=j; } };
+    for(let x=0;x<w;x++){ push(x); push((h-1)*w+x); } for(let y=0;y<h;y++){ push(y*w); push(y*w+w-1); }
+    while(sp){ const j=st[--sp], x=j%w, y=(j/w)|0; if(x>0)push(j-1); if(x<w-1)push(j+1); if(y>0)push(j-w); if(y<h-1)push(j+w); }
+    let o=0; for(let i=0;i<N;i++) o+=out[i]; inside=N-o;
+  }
   // outline points: first/last patch pixel of every row and column
   const pts=[]; let touch=0;
   for(let y=0;y<h;y++){ let a=-1,b=-1; for(let x=0;x<w;x++) if(lab[y*w+x]===best){ if(a<0)a=x; b=x; } if(a>=0){ pts.push([a,y],[b,y]); if(a===0||b===w-1) touch++; } }
@@ -396,7 +422,7 @@ export function segmentCard(src){
   }
   let C=[0,1,2,3].map(k=>meet(...lines[(k+3)%4],...lines[k]));
   if(C.some(c=>!c)) C=Q;
-  const fill=bestN/Math.max(1,Math.abs(C.reduce((a,p,i)=>{const r=C[(i+1)%4];return a+p[0]*r[1]-r[0]*p[1];},0))/2);
+  const fill=inside/Math.max(1,Math.abs(C.reduce((a,p,i)=>{const r=C[(i+1)%4];return a+p[0]*r[1]-r[0]*p[1];},0))/2);
   // The game's standard back: a red panel inside a 42 px white border (on a 900 x 1257 card).
   // If we found that red panel, the card's outer edge follows exactly, in perspective.
   {
@@ -409,6 +435,35 @@ export function segmentCard(src){
       const area=Math.abs(corners.reduce((a,p,i)=>{const r=corners[(i+1)%4];return a+p[0]*r[1]-r[0]*p[1];},0))/2/(src.width*src.height);
       return {corners, area, score:fill, sure: fill>0.88&&area>0.04&&touch<4, region:true, knownBack:true};
     }
+  }
+  // refine each side on the photo itself: walk in from the table to where the card starts, at many spots,
+  // then fit a straight line through those spots, dropping outliers (rounded corners, light print at the edge)
+  {
+    const cx0=(C[0][0]+C[1][0]+C[2][0]+C[3][0])/4, cy0=(C[0][1]+C[1][1]+C[2][1]+C[3][1])/4, nl=[];
+    const isCard=(x,y)=>{ x=Math.round(x); y=Math.round(y); if(x<0||y<0||x>=w||y>=h) return false; const i=y*w+x; return dist(i)>thr*0.8||L[i]<tL*0.82||L[i]>tHi; };
+    for(let k=0;k<4;k++){
+      const P0=C[k], P1=C[(k+1)%4]; let nx=P1[1]-P0[1], ny=-(P1[0]-P0[0]); const ln=Math.hypot(nx,ny); nx/=ln; ny/=ln;
+      if((cx0-(P0[0]+P1[0])/2)*nx+(cy0-(P0[1]+P1[1])/2)*ny>0){nx=-nx;ny=-ny;}          // outward
+      const D=Math.min(ln, short), reach=Math.max(6,D*0.05), sp=[];
+      for(let t=0.12;t<=0.881;t+=0.02){
+        const bx=P0[0]+(P1[0]-P0[0])*t, by=P0[1]+(P1[1]-P0[1])*t;
+        for(let o=reach;o>=-reach*1.6;o-=0.5){ const x=bx+nx*o, y=by+ny*o;
+          if(isCard(x,y)&&isCard(x-nx,y-ny)&&isCard(x-2*nx,y-2*ny)){ if(o<reach-0.5) sp.push([x,y]); break; } }
+      }
+      if(sp.length<12){ nl.push(lines[k]); continue; }
+      let pts2=sp, L2=null;
+      for(let it=0;it<3;it++){
+        let mx=0,my=0; for(const p of pts2){mx+=p[0];my+=p[1];} mx/=pts2.length; my/=pts2.length;
+        let sxx=0,syy=0,sxy=0; for(const p of pts2){const a=p[0]-mx,b=p[1]-my; sxx+=a*a; syy+=b*b; sxy+=a*b;}
+        const th=0.5*Math.atan2(2*sxy,sxx-syy), vx=Math.cos(th), vy=Math.sin(th); L2=[[mx,my],[mx+vx,my+vy]];
+        const res=sp.map(p=>Math.abs((p[0]-mx)*vy-(p[1]-my)*vx)), md=quantA(res,0.5);
+        pts2=sp.filter((p,i)=>res[i]<=Math.max(1.2,md*2.5)); if(pts2.length<10) break;
+      }
+      nl.push(L2||lines[k]);
+    }
+    const R=[0,1,2,3].map(k=>meet(...nl[(k+3)%4],...nl[k]));
+    // keep it only if it is a small correction
+    if(R.every(Boolean)&&R.every((p,i)=>Math.hypot(p[0]-C[i][0],p[1]-C[i][1])<short*0.04)){ C=R; for(let k=0;k<4;k++) lines[k]=nl[k]; }
   }
   // light card border outside a coloured centre: find its outer edge (2 spots per side, so it can tilt)
   const Lb=blur1(L,w,h), at=(x,y)=>{x=Math.max(0,Math.min(w-1,Math.round(x)));y=Math.max(0,Math.min(h-1,Math.round(y)));return Lb[y*w+x];};
