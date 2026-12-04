@@ -27,8 +27,9 @@ void main(){
 const frag = `
 uniform sampler2D uFront,uBack,uBackMask,uShine,uBackShine; uniform vec2 uSize;
 uniform float uGloss,uUseShine,uUseBackShine; uniform vec3 uKey, uKey0;
-uniform sampler2D uViews; uniform float uViewN, uViewRef; uniform vec2 uViewGrid; uniform vec2 uViewDir[16];
-uniform sampler2D uBViews; uniform float uBViewN, uBViewRef; uniform vec2 uBViewGrid; uniform vec2 uBViewDir[16];
+// real shots from several angles: the app picks the 3 nearest angles each frame (uPick = atlas cells, uPickW = weights)
+uniform sampler2D uViews, uBViews; uniform float uViewN, uViewRef, uBViewN, uBViewRef; uniform vec2 uViewGrid, uBViewGrid;
+uniform vec3 uPick, uPickW, uBPick, uBPickW;
 varying vec3 vPos; varying vec3 vN; varying vec3 vW; varying vec3 vObjN; varying vec3 vVloc; varying vec3 vDL;
 
 vec3 toLin(vec3 c){return pow(c,vec3(2.2));}
@@ -42,21 +43,13 @@ vec3 env(vec3 r){
   return c;
 }
 
-vec3 viewTex(sampler2D tex, vec2 grid, float i, vec2 uv){          // one straightened shot out of an atlas
-  vec2 cell = vec2(mod(i,grid.x), floor(i/grid.x));
+vec2 cellUV(vec2 grid, float i, vec2 uv){
+  vec2 cell = vec2(mod(i,grid.x), floor(i/grid.x + 0.001));
   vec2 q = clamp(uv, 0.004, 0.996);
-  return toLin(texture2D(tex, vec2((cell.x+q.x)/grid.x, 1.0-(cell.y+1.0-q.y)/grid.y)).rgb);
+  return vec2((cell.x+q.x)/grid.x, 1.0-(cell.y+1.0-q.y)/grid.y);
 }
-// the card as the camera saw it from this angle: blend the shots taken from the nearest directions,
-// then add how that differs from the reference shot to the sharp main picture
-vec3 photoLook(sampler2D tex, vec2 grid, float n, float ref, vec2 dirs[16], vec2 uv, vec2 t, vec3 base){
-  float dmin = 1e9;
-  for(int i=0;i<16;i++){ if(float(i)>=n) break; vec2 d=dirs[i]-t; dmin=min(dmin,dot(d,d)); }
-  vec3 acc = vec3(0.0); float ws = 0.0;
-  for(int i=0;i<16;i++){ if(float(i)>=n) break; vec2 d=dirs[i]-t;
-    float w = exp(-(dot(d,d)-dmin)/0.012); acc += w*viewTex(tex,grid,float(i),uv); ws += w; }
-  return max(base + acc/ws - viewTex(tex,grid,ref,uv), vec3(0.0));
-}
+vec3 viewF(float i, vec2 uv){ return toLin(textureLod(uViews, cellUV(uViewGrid,i,uv), 0.0).rgb); }
+vec3 viewB(float i, vec2 uv){ return toLin(textureLod(uBViews, cellUV(uBViewGrid,i,uv), 0.0).rgb); }
 
 void main(){
   vec2 uv = vPos.xy/uSize + 0.5;
@@ -74,7 +67,9 @@ void main(){
   if(vObjN.z > 0.5){                      // FRONT
     vec3 base = toLin(texture2D(uFront,uv).rgb);
     bool photos = uViewN > 1.5;
-    if(photos) base = photoLook(uViews, uViewGrid, uViewN, uViewRef, uViewDir, uv, normalize(vVloc).xy + vDL.xy*0.5, base);
+    #ifndef NO_VIEWS
+    if(photos) base = max(base + uPickW.x*viewF(uPick.x,uv) + uPickW.y*viewF(uPick.y,uv) + uPickW.z*viewF(uPick.z,uv) - viewF(uViewRef,uv), vec3(0.0));
+    #endif
     // shine map from the card's own photos (per spot), otherwise one finish for the whole card
     float uG = uUseShine > 0.5 ? mix(0.12, 1.0, texture2D(uShine,uv).r) : uGloss;
     col = base*diff;
@@ -102,8 +97,9 @@ void main(){
     vec2 buv = vec2(1.0-uv.x, uv.y);
     vec3 base = toLin(texture2D(uBack,buv).rgb);
     bool bphotos = uBViewN > 1.5;
-    vec3 Vl = normalize(vVloc);
-    if(bphotos) base = photoLook(uBViews, uBViewGrid, uBViewN, uBViewRef, uBViewDir, buv, vec2(-Vl.x, Vl.y) + vec2(-vDL.x, vDL.y)*0.5, base);
+    #ifndef NO_VIEWS
+    if(bphotos) base = max(base + uBPickW.x*viewB(uBPick.x,buv) + uBPickW.y*viewB(uBPick.y,buv) + uBPickW.z*viewB(uBPick.z,buv) - viewB(uBViewRef,buv), vec3(0.0));
+    #endif
     float bsynth = bphotos ? 0.3 : 1.0;
     float m = texture2D(uBackMask,buv).r;
     vec2 e = vec2(1.0/900.0,1.0/1257.0)*2.0;
@@ -138,7 +134,7 @@ function cardGeometry() {
 }
 
 // Creates a viewer on a canvas. Returns controls used by the page UI.
-export function createViewer(canvas, { onTurn } = {}) {
+export function createViewer(canvas, { onTurn, onWarn } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, canvas, preserveDrawingBuffer: false });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -160,11 +156,23 @@ export function createViewer(canvas, { onTurn } = {}) {
       uSize: { value: new THREE.Vector2(W, H) }, uGloss: { value: 1 }, uUseShine: { value: 0 }, uUseBackShine: { value: 0 },
       uKey: { value: new THREE.Vector3() }, uKey0: { value: new THREE.Vector3() },
       uViews: { value: blank }, uViewN: { value: 0 }, uViewRef: { value: 0 }, uViewGrid: { value: new THREE.Vector2(1, 1) },
-      uViewDir: { value: Array.from({ length: 16 }, () => new THREE.Vector2()) },
       uBViews: { value: blank }, uBViewN: { value: 0 }, uBViewRef: { value: 0 }, uBViewGrid: { value: new THREE.Vector2(1, 1) },
-      uBViewDir: { value: Array.from({ length: 16 }, () => new THREE.Vector2()) },
+      uPick: { value: new THREE.Vector3() }, uPickW: { value: new THREE.Vector3() },
+      uBPick: { value: new THREE.Vector3() }, uBPickW: { value: new THREE.Vector3() },
     },
   });
+  // if this graphics driver can't build the full shader, fall back to the simpler one instead of a blank card
+  let fellBack = false, fails = 0;
+  const useSimple = () => {
+    if (fellBack) return; fellBack = true;
+    mat.defines = { ...mat.defines, NO_VIEWS: 1 }; mat.needsUpdate = true;
+    onWarn?.('This browser\'s graphics could not show the photo reflections, so a simpler shine is used.', false);
+  };
+  renderer.debug.onShaderError = (gl, prog, vs, fs) => {
+    console.warn('Card shader failed:', gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(prog));
+    if (fellBack) onWarn?.('3D view failed in this browser\'s graphics. Try another browser or turn on graphics acceleration.', true);
+    useSimple();
+  };
   const card = new THREE.Mesh(cardGeometry(), mat);
   card.position.y = 0.07;
   card.visible = false;
@@ -202,8 +210,31 @@ export function createViewer(canvas, { onTurn } = {}) {
     rotX += (tX + sx - rotX) * 0.12; rotY += (tY + sy - rotY) * 0.12; flip += (tFlip - flip) * 0.1;
     card.rotation.set(rotX, rotY + flip, 0);
     camera.position.z += (camDist - camera.position.z) * 0.15;
-    renderer.render(scene, camera);
+    try { updatePicks(); renderer.render(scene, camera); fails = 0; }
+    catch (e) {
+      console.error(e);
+      if (++fails === 2 && !fellBack) useSimple();
+      else if (fails === 30) { renderer.setAnimationLoop(null); onWarn?.('3D view failed in this browser: ' + (e.message || e) + '. Try another browser or turn on graphics acceleration.', true); }
+    }
   });
+
+  // which captured angles match the current view (and light): the 3 nearest, blended smoothly
+  const viewDirs = { uView: null, uBView: null }, inv = new THREE.Matrix4(), eye = new THREE.Vector3(), dl = new THREE.Vector3();
+  const pick = (dirs, tx, ty, P, W) => {
+    const d = dirs.map((q, i) => [(q[0] - tx) ** 2 + (q[1] - ty) ** 2, i]).sort((a, b) => a[0] - b[0]).slice(0, 3);
+    while (d.length < 3) d.push(d[0]);
+    const w = d.map(x => Math.exp(-(x[0] - d[0][0]) / 0.012)), sum = w.reduce((a, b) => a + b, 0);
+    P.set(d[0][1], d[1][1], d[2][1]); W.set(w[0] / sum, w[1] / sum, w[2] / sum);
+  };
+  function updatePicks() {
+    if (!viewDirs.uView && !viewDirs.uBView) return;
+    card.updateMatrixWorld(); inv.copy(card.matrixWorld).invert();
+    eye.copy(camera.position).applyMatrix4(inv).normalize();
+    dl.copy(mat.uniforms.uKey.value).sub(mat.uniforms.uKey0.value).transformDirection(inv);
+    const u = mat.uniforms, k = 0.5;
+    if (viewDirs.uView) pick(viewDirs.uView, eye.x + dl.x * k, eye.y + dl.y * k, u.uPick.value, u.uPickW.value);
+    if (viewDirs.uBView) pick(viewDirs.uBView, -eye.x - dl.x * k, eye.y + dl.y * k, u.uBPick.value, u.uBPickW.value);
+  }
 
   let loadSeq = 0;
   const api = {
@@ -224,9 +255,9 @@ export function createViewer(canvas, { onTurn } = {}) {
           t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.needsUpdate = true;   // no bleeding between atlas cells
           const g = grid || [Math.min(dirs.length, 4), Math.ceil(dirs.length / 4)];
           mat.uniforms[P + 'Grid'].value.set(g[0], g[1]);
-          dirs.slice(0, 16).forEach((d, i) => mat.uniforms[P + 'Dir'].value[i].set(d[0], d[1]));
         }
         mat.uniforms[P + 'N'].value = on ? Math.min(16, dirs.length) : 0;
+        viewDirs[P] = on ? dirs.slice(0, 16) : null;
         mat.uniforms[P + 'Ref'].value = on ? ref || 0 : 0;
       };
       setViews(views, 'uView', c.viewDirs, c.viewGrid, c.viewRef);

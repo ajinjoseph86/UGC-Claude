@@ -270,7 +270,7 @@ function drawGallery() {
 let viewer = null, shown = null, viewUrls = [];
 const turn = $('turn'), spin = $('spin'), light = $('light');
 function makeViewer() {
-  viewer = createViewer($('gl'), { onTurn: d => { turn.value = d; $('turnV').textContent = d + '°'; } });
+  viewer = createViewer($('gl'), { onTurn: d => { turn.value = d; $('turnV').textContent = d + '°'; }, onWarn: (m, fatal) => { $(fatal ? 'msg' : 'meta').textContent = m; } });
   turn.oninput = () => { viewer.setTurn(+turn.value); $('turnV').textContent = turn.value + '°'; };
   spin.oninput = () => { viewer.setSpin(+spin.value); $('spinV').textContent = +spin.value ? spin.value + '%' : 'Off'; };
   light.oninput = () => { viewer.setLight(+light.value); $('lightV').textContent = light.value + '°'; };
@@ -279,20 +279,23 @@ function makeViewer() {
   $('reset').onclick = () => { viewer.reset(); spin.value = 0; spin.oninput(); turn.value = 0; $('turnV').textContent = '0°'; light.value = 320; light.oninput(); };
 }
 async function openCard(id) {
-  const c = await db.get(id); if (!c) return;
-  if (!viewer) makeViewer();
-  shown = c; viewUrls.forEach(URL.revokeObjectURL); viewUrls = [];
-  const url = b => { if (!b) return null; const u = URL.createObjectURL(b); viewUrls.push(u); return u; };
   $('viewer').hidden = false; document.body.classList.add('viewing'); document.body.dataset.ready = '';
-  $('name').textContent = c.name; $('msg').textContent = '';
-  $('meta').textContent = '';
+  $('name').textContent = ''; $('msg').textContent = 'Opening…'; $('meta').textContent = '';
   try {
+    const c = await db.get(id); if (!c) throw new Error('This card could not be found in storage.');
+    $('name').textContent = c.name;
+    if (!viewer) {
+      try { makeViewer(); } catch (e) { viewer = null; throw new Error('3D view could not start in this browser (' + e.message + '). Try turning on graphics acceleration in browser settings.'); }
+    }
+    shown = c; viewUrls.forEach(URL.revokeObjectURL); viewUrls = [];
+    const url = b => { if (!b) return null; const u = URL.createObjectURL(b); viewUrls.push(u); return u; };
+    $('name').textContent = c.name; $('msg').textContent = '';
     await viewer.show({ front: url(c.front), finish: c.finish, shine: url(c.shine),
       back: url(c.back) || BACK, backMask: url(c.backmask) || BACKMASK, backShine: c.back ? url(c.backshine) : null,
       views: url(c.views), viewDirs: c.viewDirs, viewGrid: c.viewGrid, viewRef: c.viewRef,
       backViews: url(c.backViews), backViewDirs: c.backViewDirs, backViewGrid: c.backViewGrid, backViewRef: c.backViewRef });
     document.body.dataset.ready = '1';
-  } catch (e) { $('msg').textContent = e.message; document.body.dataset.ready = 'error'; }
+  } catch (e) { console.error(e); $('msg').textContent = e.message || String(e); document.body.dataset.ready = 'error'; }
 }
 function closeCard() { $('viewer').hidden = true; document.body.classList.remove('viewing'); viewer?.setSpin(0); spin.value = 0; $('spinV').textContent = 'Off'; }
 $('close').onclick = closeCard;
