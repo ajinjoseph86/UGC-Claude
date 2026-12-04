@@ -43,6 +43,7 @@ $('tabMine').onclick = () => showTab('mine');
 // video = { file, busy, msg, shots: [{can, corners, dir, skew, sharp, knownBack}], url }
 const slots = { front: [null, null, null], back: [null, null, null] };
 const videos = { front: null, back: null };
+const angled = { front: false, back: false };   // angled-photo slots shown (instead of a video)
 let saving = false, err = '';
 
 async function finishShot(s, photo) {
@@ -84,14 +85,12 @@ function removeBtn(fn) {
 }
 function photoTile(side, i) {
   const s = slots[side][i];
-  // with a video, the angled photos aren't needed: the video has those angles
-  if (!s && i && videos[side]) return tile(`Photo ${i + 1}<small>not needed: video added</small>`, 'off');
   if (!s) {
-    const el = tile(['+ Photo 1<small>straight down</small>', '+ Photo 2<small>from the left</small>', '+ Photo 3<small>from the right</small>'][i]);
+    const el = tile(['+ Photo<small>straight down</small>', '+ Angled photo<small>from the left</small>', '+ Angled photo<small>from the right</small>'][i]);
     el.prepend(pickFiles('image/*', true, files => {
       // several photos chosen at once fill the empty photo slots in order
       files = files.filter(f => f.type.startsWith('image/'));
-      const free = [0, 1, 2].filter(j => !slots[side][j]).sort((a, b) => (a < i) - (b < i));
+      const free = (angled[side] && !videos[side] ? [0, 1, 2] : [0]).filter(j => !slots[side][j]).sort((a, b) => (a < i) - (b < i));
       files.slice(0, free.length).forEach((f, k) => fillSlot(side, free[k], f));
     }));
     return el;
@@ -120,8 +119,15 @@ function videoTile(side) {
   return el;
 }
 function drawSlots() {
-  for (const side of ['front', 'back'])
-    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(photoTile(side, 0), photoTile(side, 1), photoTile(side, 2), videoTile(side));
+  for (const side of ['front', 'back']) {
+    // photo + video; angled photos only when asked for (no video), or already added
+    const extra = [1, 2].filter(i => slots[side][i] || (angled[side] && !videos[side]));
+    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(photoTile(side, 0), ...extra.map(i => photoTile(side, i)), videoTile(side));
+    const alt = document.querySelector(`.alt[data-side="${side}"]`);
+    alt.hidden = !!videos[side] || slots[side][1] || slots[side][2];
+    alt.textContent = angled[side] ? 'Use a video instead' : 'No video? Add 2 angled photos instead';
+    alt.onclick = () => { angled[side] = !angled[side]; drawSlots(); };
+  }
   const busy = [...slots.front, ...slots.back, videos.front, videos.back].some(s => s?.busy);
   const hasFront = slots.front.some(Boolean) || videos.front;
   $('save').disabled = saving || busy || !hasFront || !$('cname').value.trim();
@@ -191,7 +197,7 @@ $('save').onclick = async () => {
     };
     await db.put(rec);
     for (const s of [...slots.front, ...slots.back, videos.front, videos.back]) if (s?.url) URL.revokeObjectURL(s.url);
-    slots.front = [null, null, null]; slots.back = [null, null, null]; videos.front = videos.back = null;
+    slots.front = [null, null, null]; slots.back = [null, null, null]; videos.front = videos.back = null; angled.front = angled.back = false;
     $('cname').value = '';
     saving = false; drawSlots(); setStatus('');
     await loadGallery(); showTab('mine');
