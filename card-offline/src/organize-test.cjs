@@ -15,7 +15,7 @@ let fail=0; const ok=(c,m)=>{console.log(c?'PASS':'FAIL',m); if(!c) fail++;};
    await p.mouse.move(a.x+a.width/2,a.y+a.height/2); await p.mouse.down(); await p.mouse.move(a.x+a.width/2+15,a.y+a.height/2,{steps:3});
    await p.mouse.move(b.x+b.width*frac,b.y+b.height/2,{steps:12}); await p.mouse.up(); await p.waitForTimeout(400); };
  await p.goto(URL);
- ok((await p.textContent('#tabAdd'))==='Add card' && (await p.textContent('#save'))==='Add card','tab and button say "Add card"');
+ ok((await p.textContent('#tabAdd'))==='Add card' && (await p.textContent('#save'))==='Upload','tab says "Add card", button says "Upload"');
  ok(await p.locator('.slot.vid, .alt').count()===0,'no video option');
  ok(await p.locator('.slots[data-side=front] .slot').count()===3,'3 photo slots per side');
  // add a card into a new folder
