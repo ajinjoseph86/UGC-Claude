@@ -67,7 +67,7 @@
   .tile.dragging{opacity:.3}
   .tile.lift{transform:scale(.96);transition:transform .15s}
   .tile .fd{color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ghost{position:fixed;pointer-events:none;z-index:50;width:110px;opacity:.92;transform:rotate(-4deg);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.55)}
+  .ghost{position:fixed;pointer-events:none;z-index:50;width:110px;height:auto;aspect-ratio:63/88;object-fit:cover;opacity:.92;transform:rotate(-4deg);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.55)}
   .ghost-n{position:fixed;pointer-events:none;z-index:51;background:var(--acc);color:#fff;border-radius:999px;font-size:12px;font-weight:700;padding:2px 8px}
   .selbar{position:sticky;bottom:12px;z-index:5;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;margin:4px auto 0;padding:10px 12px;
     border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.45);max-width:640px}
@@ -103,13 +103,13 @@
 </style>
 </head>
 <body>
-<header class="top"><div class="in"><span class="brand">Card Viewer <small style="opacity:.6;font-weight:400">v16</small></span>
+<header class="top"><div class="in"><span class="brand">Card Viewer <small style="opacity:.6;font-weight:400">v17</small></span>
   <nav class="tabs" role="tablist"><button role="tab" id="tabAdd" aria-selected="true">Add card</button><button role="tab" id="tabMine" aria-selected="false">My cards <span id="count"></span></button></nav>
 </div></header>
 <main class="page">
 
 <section class="box" id="pageAdd">
-  <div class="org-top"><label class="field" style="max-width:420px"><span>Name</span><input type="text" id="cname" autocomplete="off" placeholder="e.g. Ultraman Geed"></label><label class="field" style="max-width:260px"><span>Folder (optional)</span><input type="text" id="cfolder" list="folderList" autocomplete="off" placeholder="No folder"></label><datalist id="folderList"></datalist></div>
+  <div class="org-top"><label class="field" style="max-width:420px"><span>Name</span><input type="text" id="cname" autocomplete="off" placeholder="e.g. Ultraman Geed"></label></div>
   <p class="small" style="margin:0">3 photos per side, same spot and same light: one with the phone straight above the card, then two with the card tilted left and right so the foil catches the light. You can pick all 3 at once.</p>
   <div class="side"><h2>Front</h2><div class="slots" data-side="front"></div></div>
   <div class="side"><h2>Back <small class="small" style="font-weight:400">optional · leave empty for the standard back</small></h2><div class="slots" data-side="back"></div></div>

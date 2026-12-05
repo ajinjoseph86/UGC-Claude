@@ -133,7 +133,7 @@ $('save').onclick = async () => {
     const own = bk && !bk.standard;
     const rec = {
       id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), created_at: Date.now(),
-      name: $('cname').value.trim(), folder: $('cfolder').value.trim() || null,
+      name: $('cname').value.trim(), folder: null,
       order: cards.reduce((m, c) => Math.min(m, ord(c)), 0) - 1,   // new cards go first in "My order"
       finish: fr.shine ? (fr.shine.strength > SHINY ? 'gloss' : 'matte') : 'gloss',
       front: await toBlob(fr.full, 0.88), thumb: await toBlob(scaled(fr.full, THW, THH), 0.8),
@@ -258,7 +258,6 @@ function drawFolders() {
   add.onclick = async () => { const n = await askFolderName(); if (n) { rememberFolder(n); org.folder = n; drawGallery(); } };
   chips.push(add);
   $('folders').replaceChildren(...chips);
-  $('folderList').replaceChildren(...names.map(f => el('option', { value: f })));
 }
 function folderOptions(sel, current, label) {
   const o = (t, v) => el('option', { textContent: t, value: v });
@@ -414,7 +413,7 @@ function dragTile(tile) {
       navigator.vibrate?.(15); place(lx, ly);
     };
     const place = (x, y) => {
-      ghost.style.left = x - 55 + 'px'; ghost.style.top = y - 75 + 'px';
+      ghost.style.left = x - 55 + 'px'; ghost.style.top = y - 77 + 'px';
       if (badge) { badge.style.left = x + 40 + 'px'; badge.style.top = y - 85 + 'px'; }
       const at = document.elementFromPoint(x, y);
       document.querySelectorAll('.chips .drop-on').forEach(b => b.classList.remove('drop-on')); over = null;
