@@ -20,7 +20,7 @@ let fail=0; const ok=(c,m)=>{console.log(c?'PASS':'FAIL',m); if(!c) fail++;};
  await p.goto(URL);
  ok((await p.textContent('#tabAdd'))==='Add card' && (await p.textContent('#save'))==='Upload','tab says "Add card", button says "Upload"');
  ok(await p.locator('.slot.vid, .alt').count()===0,'no video option');
- ok(await p.locator('.slots[data-side=front] .slot').count()===3,'3 photo slots per side');
+ ok(await p.locator('.slots[data-side=front] .slot').count()===5 && await p.locator('.slots[data-side=back] .slot').count()===3,'5 photo slots on the front, 3 on the back');
  // add a card into a new folder
  const done=()=>p.waitForFunction(()=>!document.querySelector('.slot .busy'),null,{timeout:300000});
  ok(await p.locator('#cfolder').count()===0,'no folder box on the add page');

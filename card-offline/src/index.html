@@ -20,6 +20,10 @@
   .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .side{display:grid;gap:8px}
   .slots{display:grid;grid-template-columns:repeat(3,minmax(0,120px));gap:8px}
+  .slots[data-side=front]{grid-template-columns:repeat(5,minmax(0,120px))}
+  @media (max-width:560px){.slots[data-side=front]{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  .slot.opt:not(.filled){border-style:dotted;opacity:.85}
+  .slot .cap{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;padding:1px 6px;border-radius:999px;pointer-events:none}
   .slot{position:relative;width:100%;aspect-ratio:63/88;border:1.5px dashed #3a4256;border-radius:10px;display:grid;place-items:center;color:var(--mute);font-size:13px;cursor:pointer;overflow:hidden;background:var(--bg)}
   .slot:hover{border-color:var(--acc);color:var(--fg)}
   .slot>span:not(.busy){display:grid;gap:2px;text-align:center;padding:4px}
@@ -103,15 +107,15 @@
 </style>
 </head>
 <body>
-<header class="top"><div class="in"><span class="brand">Card Viewer <small style="opacity:.6;font-weight:400">v17</small></span>
+<header class="top"><div class="in"><span class="brand">Card Viewer <small style="opacity:.6;font-weight:400">v18</small></span>
   <nav class="tabs" role="tablist"><button role="tab" id="tabAdd" aria-selected="true">Add card</button><button role="tab" id="tabMine" aria-selected="false">My cards <span id="count"></span></button></nav>
 </div></header>
 <main class="page">
 
 <section class="box" id="pageAdd">
   <div class="org-top"><label class="field" style="max-width:420px"><span>Name</span><input type="text" id="cname" autocomplete="off" placeholder="e.g. Ultraman Geed"></label></div>
-  <p class="small" style="margin:0">3 photos per side, same spot and same light: one with the phone straight above the card, then two with the card tilted left and right so the foil catches the light. You can pick all 3 at once.</p>
-  <div class="side"><h2>Front</h2><div class="slots" data-side="front"></div></div>
+  <p class="small" style="margin:0">3 photos per side, same spot and same light: one with the phone straight above the card, then two with the card tilted left and right so the foil catches the light. For the front you can add 2 more (tilted up and down) for an even closer match. You can pick several photos at once.</p>
+  <div class="side"><h2>Front <small class="small" style="font-weight:400">3 photos, plus 2 optional</small></h2><div class="slots" data-side="front"></div></div>
   <div class="side"><h2>Back <small class="small" style="font-weight:400">optional · leave empty for the standard back</small></h2><div class="slots" data-side="back"></div></div>
   <div class="row"><button class="primary" id="save" disabled>Upload</button><span id="status" class="mute" role="status"></span></div>
 </section>

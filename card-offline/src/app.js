@@ -42,7 +42,9 @@ $('tabMine').onclick = () => showTab('mine');
 
 // ---------- upload: per side 3 photos: straight, tilted left, tilted right ----------
 // shot = { file, corners, found, skew, small (AW x AH), url (preview), busy }
-const slots = { front: [null, null, null], back: [null, null, null] };
+const N_SLOTS = { front: 5, back: 3 };   // front: straight, left, right + optional up, down
+const emptySlots = () => ({ front: Array(N_SLOTS.front).fill(null), back: Array(N_SLOTS.back).fill(null) });
+const slots = emptySlots();
 let saving = false, err = '';
 
 async function finishShot(s, photo) {
@@ -76,11 +78,12 @@ function removeBtn(fn) {
 function photoTile(side, i) {
   const s = slots[side][i];
   if (!s) {
-    const el = tile(['+ Straight<small>phone flat above the card</small>', '+ Tilted left<small>card tilted ~30°, foil shining</small>', '+ Tilted right<small>card tilted ~30°, foil shining</small>'][i]);
+    const el = tile(['+ Straight<small>phone flat above the card</small>', '+ Tilted left<small>card tilted ~30°, foil shining</small>', '+ Tilted right<small>card tilted ~30°, foil shining</small>',
+      '+ Tilted up<small>optional · top edge lifted</small>', '+ Tilted down<small>optional · bottom edge lifted</small>'][i], i > 2 ? 'opt' : '');
     el.prepend(pickFiles('image/*', true, files => {
       // several photos chosen at once fill the empty photo slots in order
       files = files.filter(f => f.type.startsWith('image/'));
-      const free = [0, 1, 2].filter(j => !slots[side][j]).sort((a, b) => (a < i) - (b < i));
+      const free = slots[side].map((_, j) => j).filter(j => !slots[side][j]).sort((a, b) => (a < i) - (b < i));
       files.slice(0, free.length).forEach((f, k) => fillSlot(side, free[k], f));
     }));
     return el;
@@ -88,6 +91,7 @@ function photoTile(side, i) {
   const el = tile('', 'filled');
   el.querySelector('span').remove();
   if (s.url) { const img = new Image(); img.src = s.url; img.alt = `${side} photo ${i + 1}`; el.append(img); }
+  const cap = document.createElement('span'); cap.className = 'cap'; cap.textContent = ['Straight', 'Left', 'Right', 'Up', 'Down'][i]; el.append(cap);
   if (s.busy) { const b = document.createElement('span'); b.className = 'busy'; b.textContent = 'Reading…'; el.append(b); return el; }
   el.append(removeBtn(() => { if (s.url) URL.revokeObjectURL(s.url); slots[side][i] = null; })); el.onclick = e => e.preventDefault();
 
@@ -95,7 +99,7 @@ function photoTile(side, i) {
 }
 function drawSlots() {
   for (const side of ['front', 'back']) {
-    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(...[0, 1, 2].map(i => photoTile(side, i)));
+    document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(...slots[side].map((_, i) => photoTile(side, i)));
   }
   const busy = [...slots.front, ...slots.back].some(s => s?.busy);
   const hasFront = slots.front.some(Boolean), fewFront = slots.front.filter(Boolean).length < 3;
@@ -107,19 +111,26 @@ const setStatus = t => $('status').textContent = t;
 $('cname').oninput = drawSlots;
 
 // One side: the straight photo is the sharp picture; the tilted photos add the real foil light as the card turns.
-async function buildSide(list, side) {
-  const mi = list.reduce((best, s, i) => s.skew < list[best].skew ? i : best, 0), main = list[mi];
+async function buildSide(slotList, side) {
+  // the photo in the Straight slot is the picture; if that slot is empty, the least skewed photo
+  const list = slotList.filter(Boolean);
+  const main = slotList[0] || list.reduce((a, b) => b.skew < a.skew ? b : a);
   for (const s of list) if (s !== main) {          // turn the tilted photos the same way up as the main one
     const ph = await loadPhoto(s.file), c = orientLike(main.small, ph, s.corners);
     if (c !== s.corners) { s.corners = c; s.small = warp(ph, c, AW, AH); }
   }
   const full = warp(await loadPhoto(main.file), main.corners, TW, TH);
-  const others = list.filter(s => s !== main);
+  // tilted photos add the foil light; ones taken from (almost) the same angle as the picture or as each other add nothing new
+  const md = viewDir(main.corners, main.pw, main.ph), others = [], taken = [md];
+  for (const s of list) if (s !== main) {
+    s.dir = viewDir(s.corners, s.pw, s.ph);
+    if (taken.every(t => Math.hypot(s.dir[0] - t[0], s.dir[1] - t[1]) >= 0.12)) { others.push(s); taken.push(s.dir); }
+  }
   const standard = side === 'back' && list.every(s => s.knownBack);
   let foil = null, shine = null;
   if (others.length) {
     setStatus('Lining up the tilted photos…'); await new Promise(r => setTimeout(r, 0));
-    foil = foilSet(main.small, others.map(s => ({ can: s.small, dir: viewDir(s.corners, s.pw, s.ph) })), viewDir(main.corners, main.pw, main.ph));
+    foil = foilSet(main.small, others.map(s => ({ can: s.small, dir: s.dir })), md);
     shine = shineMap(main.small, others.map(s => s.small));
   }
   return { full, shine, foil, standard };
@@ -127,8 +138,8 @@ async function buildSide(list, side) {
 $('save').onclick = async () => {
   saving = true; $('save').disabled = true; setStatus('Making the 3D card…');
   try {
-    const fr = await buildSide(slots.front.filter(Boolean), 'front');
-    const backs = slots.back.filter(Boolean), bk = backs.length ? await buildSide(backs, 'back') : null;
+    const fr = await buildSide(slots.front, 'front');
+    const bk = slots.back.some(Boolean) ? await buildSide(slots.back, 'back') : null;
     // photos of the standard back use the clean built-in back (no room shadow); the angles still add the real glare
     const own = bk && !bk.standard;
     const rec = {
@@ -145,7 +156,7 @@ $('save').onclick = async () => {
     };
     await db.put(rec);
     for (const s of [...slots.front, ...slots.back]) if (s?.url) URL.revokeObjectURL(s.url);
-    slots.front = [null, null, null]; slots.back = [null, null, null];
+    Object.assign(slots, emptySlots());
     $('cname').value = '';
     saving = false; drawSlots(); setStatus('');
     await loadGallery(); showTab('mine');
