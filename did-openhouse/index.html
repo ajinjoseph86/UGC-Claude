@@ -29,7 +29,7 @@
   <p>DISCOVER YOUR DESIGN SUPERPOWER</p>
   <div class="row"><button id="go">START</button><button id="demoBtn">DEMO</button></div>
   <div id="status"></div>
-  <div id="keys">F fullscreen · M sound on/off · N new superpower for everyone · L labels · H hide text · C next camera · D demo people · G start game · P fps · Esc menu</div>
+  <div id="keys">F fullscreen · M sound on/off · V voice on/off · N new superpower for everyone · L labels · H hide text · C next camera · D demo people · G start game · [ ] crowd filter · P fps · Esc menu</div>
 </div>
 <script type="module">
 // =====================================================================================
@@ -39,11 +39,17 @@ const URLP = new URLSearchParams(location.search);
 const TITLE = (URLP.get('title') || 'DIPLOMA IN DESIGN').toUpperCase();
 const SUB = (URLP.get('sub') || 'OPEN HOUSE').toUpperCase();
 const MAX_PEOPLE = +URLP.get('people') || 4;
+// crowd filter: people whose body is smaller than this (share of the camera picture) are ignored, so the crowd
+// standing behind doesn't join in. Raise it for a busy hall ([ and ] keys change it live).
+let NEAR = +(URLP.get('near') ?? .1);
 const SWITCH_SEC = +URLP.get('switch') || 40;     // seconds before a new superpower (raise both hands to switch sooner)
 const CLOUD_Q = +URLP.get('cloud') || 4;          // cloud layer resolution divisor: 3 = finer (powerful PC), 5 = faster
 const PUFFS = +URLP.get('puffs') || 170;          // cloud puffs per person
 const MODEL = URLP.get('model') === 'full' ? './models/pose_landmarker_full.task' : './models/pose_landmarker_lite.task';
 const LIB = './lib';
+// SIMPLE (default): just the Energy Blast + Big Heart. ?mode=full adds every other move and the DESIGN DASH game
+const FULL = URLP.get('mode') === 'full';
+const VOICE = URLP.get('voice') !== '0';         // cute voice that says each move out loud
 const GAME_SEC = +URLP.get('gametime') || 60;   // DESIGN DASH time limit (seconds)
 const TARGET = +URLP.get('target') || 15;        // first player to this score wins
 const DETECT_MS = 40;
@@ -70,7 +76,7 @@ const MOVES = [
   { id: 'blast',  name: 'ENERGY BLAST', how: 'HANDS TOGETHER → PUSH' },
   { id: 'power',  name: 'POWER UP',     how: 'ARMS OUT WIDE' },
   { id: 'shock',  name: 'SHOCKWAVE',    how: 'FAST PUNCH' },
-  { id: 'jump',   name: 'AIR TIME',     how: 'JUMP · 3× = GAME' },
+  FULL ? { id: 'jump', name: 'AIR TIME', how: 'JUMP · 3× = GAME' } : { id: 'jump', name: 'BUBBLE JUMP', how: 'JUMP 10× → BURST IT!' },
   { id: 'heart',  name: 'BIG HEART',    how: 'ARMS HEART OVERHEAD' },
   { id: 'switch', name: 'TRANSFORM',    how: 'HOLD BOTH HANDS UP' },
   { id: 'draw',   name: 'AIR DRAW',     how: 'ONE HAND UP' },
@@ -79,10 +85,10 @@ const MOVES = [
   { id: 'collab', name: 'COLLAB',       how: 'HIGH-FIVE' },
 ];
 // the moves bar alternates between these two groups
-const GROUPS = [
+const GROUPS = FULL ? [
   { title: 'POWER MOVES',  ids: ['blast', 'power', 'shock', 'jump', 'switch'] },
   { title: 'DESIGN MOVES', ids: ['draw', 'splash', 'frame', 'heart', 'collab'] },
-];
+] : [{ title: 'SUPER MOVES', ids: ['blast', 'heart', 'jump'] }];
 // What the cloud host says while nobody is in front of the screen
 const INVITES = [
   ['HEY, YOU THERE!', ''],
@@ -91,10 +97,10 @@ const INVITES = [
   ['STEP INTO THE LIGHT', 'TO DISCOVER YOUR DESIGN SUPERPOWER'],
   ['BRING YOUR FRIENDS', 'DESIGN IS BETTER TOGETHER'],
   [TITLE, 'YOUR FUTURE STARTS HERE'],
-  () => REC.best ? [`TODAY'S FASTEST: ${REC.best}s`, `JUMP 3 TIMES · RACE TO ${TARGET} · BEAT IT!`] : ['JUMP 3 TIMES', 'TO PLAY DESIGN DASH'],
+  () => !FULL ? ['TRY AN ENERGY BLAST', 'HANDS TOGETHER… THEN PUSH!'] : REC.best ? [`TODAY'S FASTEST: ${REC.best}s`, `JUMP 3 TIMES · RACE TO ${TARGET} · BEAT IT!`] : ['JUMP 3 TIMES', 'TO PLAY DESIGN DASH'],
 ];
 // Rotating tips while people are playing
-const TIPS = ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
+const TIPS = !FULL ? ['HANDS TOGETHER, CHARGE… THEN PUSH!', 'MAKE A HEART OVER YOUR HEAD', 'JUMP 10 TIMES TO BURST YOUR BUBBLE', 'TRY AN ENERGY BLAST WITH A FRIEND', `THIS COULD BE YOU · ${TITLE}`] : ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
 
 document.getElementById('mainT').textContent = TITLE;
 document.getElementById('subT').textContent = SUB;
@@ -538,7 +544,7 @@ function renderCrispPerson(tr, t, k){
     if (showLabels) label(h, 'SCANNING YOUR DESIGN DNA' + '.'.repeat(1 + (t * 3 | 0) % 3), '', 1, false, 0);
     return;
   }
-  if (!tr.revealed) { tr.revealed = true; sfx('reveal'); }
+  if (!tr.revealed) { tr.revealed = true; sfx('reveal'); say(`You're a future ${per.name.split(' ').map(w => w.length <= 2 ? w : w[0] + w.slice(1).toLowerCase()).join(' ')}!`, 0); }
   // icon (cross-fade with the previous one during a switch)
   const fade = clamp(age / .8, 0, 1);
   if (tr.prev >= 0 && fade < 1) drawIcon(PERSONAS[tr.prev].icon, h, hue, t, 1 - fade);
@@ -555,7 +561,7 @@ function renderCrispPerson(tr, t, k){
   const handsUp = !together && !tr.air && P[15].v > .5 && P[16].v > .5 && P[15].y < up && P[16].y < up;
   tr.upT = handsUp ? (tr.upT || 0) + DT : 0;
   if (game.state !== 'idle') tr.next = Math.max(tr.next, t + 8);
-  else if (tr.upT > 1 && age > 6) { tr.upT = 0; transform(tr, t); hudHit('switch'); }
+  else if (FULL && tr.upT > 1 && age > 6) { tr.upT = 0; transform(tr, t); hudHit('switch'); }
   else if (t > tr.next) transform(tr, t);
 }
 function label(h, main, small, alpha, glow, big){
@@ -593,7 +599,7 @@ function gestures(tr, t, k, dt){
       midSp += sp / 2;
       STATS.energy = Math.max(STATS.energy, sp); if (sp > STATS.fs) { STATS.fs = sp; STATS.fy = w.y; }
       if (sp > .06 && t - (tr.chimeT || 0) > .13) { tr.chimeT = t; const idx = clamp(Math.floor((1 - w.y / H) * 12), 0, 11); sfx('chime', 60 + 12 * Math.floor(idx / 5) + SCALE[idx % 5]); }
-      if (sp > .2 && t - (tr['shk' + i] || 0) > .5 && tr.charge < .2) {
+      if (FULL && sp > .2 && t - (tr['shk' + i] || 0) > .5 && tr.charge < .2) {
         tr['shk' + i] = t;
         blasts.push({ type: 'ring', x: w.x, y: w.y, t0: t, hue, S, dur: .6 });
         for (let n = 0; n < 14; n++) addBit('spark', w.x, w.y, hue, S, vx * 2, vy * 2);
@@ -615,11 +621,12 @@ function gestures(tr, t, k, dt){
       const cx = tr.head.x, cy = (tr.head.y + hm.y) / 2;
       blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S, size: sw * .9, dur: 2.2 });
       for (let n = 0; n < 40; n++) { const a = rnd(0, TAU); addBit('heart', cx + Math.cos(a) * sw * .6, cy + Math.sin(a) * sw * .6, 330 + rnd(-25, 25), S * rnd(.8, 1.6), Math.cos(a) * 25, Math.sin(a) * 25 - 10); }
-      pop('SPREAD THE LOVE!', tr.head.x, tr.head.y + tr.head.u * 1.6, 340);
+      pop('SPREAD THE LOVE!', tr.head.x, tr.head.y + tr.head.u * 1.6, 340); say(pick(['Aww, love!', 'Spread the love!', 'So much love!']), 2);
     }
   } else { tr.heart = 0; if (!close) tr.hearted = false; }
   if (close && !overHead) {
     tr.charge = Math.min(1, tr.charge + dt / 1.1); tr.chargeAt = hm;
+    if (tr.charge > .35 && !tr.saidCharge) { tr.saidCharge = true; say(pick(['Charging up…', 'Power up…', 'Ooh, charging!']), 1); }
     if (Math.random() < tr.charge * 1.5 * k) { const a = rnd(0, TAU), r = sw * rnd(.5, 1); addBit('spark', hm.x + Math.cos(a) * r, hm.y + Math.sin(a) * r, hue + 180, S * .7, -Math.cos(a) * 20, -Math.sin(a) * 20); }
     if (tr.charge > .6 && midSp > .12) fire(tr, t, hue, sw);
   } else if (tr.charge > .4 && !overHead) fire(tr, t, hue, sw);
@@ -638,11 +645,11 @@ function gestures(tr, t, k, dt){
   const mx = (P[11].x + P[12].x) / 2, my = (P[11].y + P[12].y) / 2;
   const wide = ok(15) && ok(16) && Math.abs(P[15].x - mx) > sw * 1.2 && Math.abs(P[16].x - mx) > sw * 1.2 &&
     Math.sign(P[15].x - mx) !== Math.sign(P[16].x - mx) && Math.abs(P[15].y - my) < sw * .9 && Math.abs(P[16].y - my) < sw * .9;
-  tr.aura = clamp((tr.aura || 0) + (wide ? dt / 1.2 : -dt * .7), 0, 1);
+  tr.aura = FULL ? clamp((tr.aura || 0) + (wide ? dt / 1.2 : -dt * .7), 0, 1) : 0;
   if (tr.aura >= 1 && !tr.powered) { tr.powered = true; pop('POWER UP!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue); sfx('power'); hudHit('power'); flashA = Math.max(flashA, .25); shake = Math.max(shake, 8); }
   if (tr.aura < .3) tr.powered = false;
   STATS.aura = Math.max(STATS.aura, tr.aura);
-  designMoves(tr, t, k, dt, sw, close);
+  if (FULL) designMoves(tr, t, k, dt, sw, close);
   return close;
 }
 function fire(tr, t, hue, sw){
@@ -651,7 +658,8 @@ function fire(tr, t, hue, sw){
   if (l < sw * .45) blasts.push({ type: 'radial', owner: tr, x: o.x, y: o.y, t0: t, hue, S: tr.S, power, dur: 1.3 }); // pushed toward the camera
   else blasts.push({ type: 'beam', owner: tr, x: o.x, y: o.y, dx: dx / l, dy: dy / l, t0: t, hue, S: tr.S, power, dur: 1.2 });
   for (let n = 0; n < 50; n++) addBit('spark', o.x, o.y, hue + rnd(-40, 40), tr.S, rnd(-30, 30), rnd(-30, 30));
-  shake = 22 * power; flashA = .45 * power; tr.charge = 0;
+  shake = 22 * power; flashA = .45 * power; tr.charge = 0; tr.saidCharge = false;
+  say(pick(['Energy blast!', 'Kaboom!', 'Super blast!', 'Wooow!']), 2);
   hudHit('blast'); pop('ENERGY BLAST!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue); sfx('blast');
 }
 function chargeCloud(tr, t){
@@ -789,6 +797,22 @@ function noiseHit(dur, f0, f1, vol, type = 'bandpass'){
   g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
   s.connect(fl); fl.connect(g); g.connect(AU.out); s.start(t0); s.stop(t0 + dur + .05);
 }
+// cute voice: the computer's built-in offline speech, pitched up. Higher priority lines interrupt lower ones.
+let voiceOn = VOICE, sayPri = -1, sayT = 0, cuteVoice = null;
+function chooseVoice(){
+  const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); if (!vs.length) return;
+  cuteVoice = vs.find(v => v.localService && /zira|aria|jenny|samantha|karen|tessa|moira|female/i.test(v.name)) || vs.find(v => v.localService) || vs[0];
+}
+if (window.speechSynthesis) { chooseVoice(); speechSynthesis.onvoiceschanged = chooseVoice; }
+function say(text, pri = 0){
+  if (!voiceOn || !window.speechSynthesis || !AU.on || !running) return;
+  const now = performance.now() / 1000, busy = speechSynthesis.speaking && now - sayT < 2.5;
+  if (busy && pri <= sayPri) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); if (cuteVoice) u.voice = cuteVoice;
+  u.pitch = 1.9; u.rate = 1.08; u.volume = Math.min(1, AU.vol + .2);
+  sayPri = pri; sayT = now; speechSynthesis.speak(u);
+}
 function sfx(name, arg){
   if (!AU.ac) return;
   const now = AU.ac.currentTime;
@@ -797,10 +821,16 @@ function sfx(name, arg){
     case 'reveal': [0, 4, 7, 12, 16].forEach((s, i) => tone(mtof(72 + s), 2.4, 'sine', .11, i * .08)); noiseHit(1, 1500, 9000, .05, 'highpass'); break;
     case 'switch': noiseHit(.7, 300, 5000, .12); [0, 7, 12].forEach((s, i) => tone(mtof(67 + s), 1.6, 'triangle', .07, .12 + i * .06)); break;
     case 'blast': { noiseHit(1.6, 4000, 150, .55, 'lowpass'); const o = tone(140, 1.4, 'sine', .7); o && o.frequency.exponentialRampToValueAtTime(30, now + 1.2);
-      [0, 7, 12].forEach((s, i) => tone(mtof(55 + s), 2.5, 'sawtooth', .035, .05)); break; }
+      const z = tone(1400, .5, 'square', .05); z && z.frequency.exponentialRampToValueAtTime(180, now + .45);   // laser "pew"
+      noiseHit(.8, 8000, 600, .18, 'highpass');
+      [0, 7, 12].forEach((s, i) => tone(mtof(55 + s), 2.5, 'sawtooth', .035, .05));
+      [0, 4, 7, 12, 16].forEach((s, i) => tone(mtof(84 + s), 1.2, 'sine', .035, .25 + i * .05)); break; }   // sparkly tail
     case 'shock': noiseHit(.35, 700, 3500, .16); tone(mtof(arg), .7, 'triangle', .06); break;
     case 'jump': { const o = tone(90, .7, 'sine', .6); o && o.frequency.exponentialRampToValueAtTime(28, now + .6); noiseHit(.5, 600, 80, .3, 'lowpass');
       const n = Math.min(arg || 1, 15) - 1; tone(mtof(64 + 12 * Math.floor(n / 5) + SCALE[n % 5]), .6, 'triangle', .09, .02); break; }
+    case 'bubble': { const n = Math.min(arg || 1, 15) - 1, b = tone(mtof(60 + 12 * Math.floor(n / 5) + SCALE[n % 5]), .35, 'sine', .14); b && b.frequency.exponentialRampToValueAtTime(mtof(72 + 12 * Math.floor(n / 5) + SCALE[n % 5]), now + .12); break; }   // "bloop" rising each jump
+    case 'burst': noiseHit(.25, 6000, 2000, .4, 'highpass'); { const o = tone(900, .15, 'sine', .3); o && o.frequency.exponentialRampToValueAtTime(150, now + .12); }
+      [[0, .15], [4, .27], [7, .39], [12, .51], [16, .63], [19, .75], [24, .87]].forEach(([s, d]) => tone(mtof(72 + s), 1, 'triangle', .06, d)); [0, 4, 7, 12].forEach(s => tone(mtof(60 + s), 2.4, 'sine', .06, .9)); break;
     case 'tick': tone(mtof(76), .35, 'sine', .14); tone(mtof(88), .2, 'triangle', .04); break;
     case 'go': [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => tone(mtof(60 + s), 1.6, 'sawtooth', .03, i * .03)); noiseHit(.9, 300, 7000, .2); break;
     case 'collect': tone(mtof(arg), .45, 'triangle', .08); tone(mtof(arg + 12), .3, 'sine', .04, .04); break;
@@ -813,7 +843,9 @@ function sfx(name, arg){
     case 'draw': tone(mtof(84), 1.2, 'sine', .06); tone(mtof(91), 1.2, 'sine', .04, .08); break;
     case 'splash': noiseHit(.6, 1800, 150, .45, 'lowpass'); { const o = tone(300, .25, 'sine', .35); o && o.frequency.exponentialRampToValueAtTime(70, now + .2); } [0, 4, 7].forEach((s, i) => tone(mtof(64 + s), 1.2, 'triangle', .05, .05 + i * .04)); break;
     case 'shutter': noiseHit(.06, 5000, 7000, .35, 'highpass'); setTimeout(() => noiseHit(.08, 3000, 5000, .3, 'highpass'), 90); tone(mtof(88), 1.5, 'sine', .05, .2); break;
-    case 'heart': [0, 4, 7, 11, 14, 16].forEach((s, i) => tone(mtof(72 + s), 2.6, 'sine', .09, i * .07)); tone(mtof(96), 2, 'triangle', .03, .4); break;
+    case 'heart': { [0, .32].forEach(d => { const b = tone(110, .35, 'sine', .45, d); b && b.frequency.exponentialRampToValueAtTime(55, now + d + .3); });   // lub-dub heartbeat
+      [0, 4, 7, 11, 14, 16].forEach((s, i) => tone(mtof(72 + s), 2.6, 'sine', .09, .55 + i * .07)); tone(mtof(96), 2, 'triangle', .03, .9);
+      [0, 3, 7].forEach((s, i) => tone(mtof(91 + s), .5, 'sine', .04, 1.2 + i * .12)); break; }   // twinkles
     case 'invite': tone(mtof(arg), 3, 'sine', .05, 0, .4); tone(mtof(arg + 7), 3, 'sine', .03, .15, .4); break;
   }
 }
@@ -852,6 +884,7 @@ function onJump(tr, t, hue, sw, P, ok){
   const fy = ok(27) && ok(28) ? Math.max(P[27].y, P[28].y) : Math.min(H * .97, (P[11].y + P[12].y) / 2 + sw * 3.2);
   blasts.push({ type: 'ground', x: hx, y: fy, t0: t, hue, S: tr.S, dur: 1 });
   sfx('jump', tr.streak); hudHit('jump'); shake = Math.max(shake, 6 + Math.min(tr.streak, 10));
+  if (!FULL) { bubbleJump(tr, t, hue); return; }
   for (let i = jumpNums.length - 1; i >= 0; i--) if (jumpNums[i].tr === tr) jumpNums.splice(i, 1);
   jumpNums.push({ tr, n: tr.streak, x: (P[11].x + P[12].x) / 2, y: (P[11].y + P[12].y) / 2 + sw * .75, hue, t0: t, sw });
   if (tr.streak > REC.streak) {
@@ -989,6 +1022,52 @@ function drawGame(t){
     const fs = clamp(W / 26, 24, 70) * (age < .1 ? .6 + age * 4 : 1);
     ctx.globalAlpha = 1 - age; ctx.fillStyle = hsl(f.hue, 100, f.text[0] === '+' ? 80 : 65); ctx.font = `600 ${fs}px ${GF}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(f.text, f.x, f.y - age * fs * 1.5);
+  }
+  ctx.globalAlpha = 1;
+}
+// ---- BUBBLE JUMP (simple mode): a bubble over your head grows with every jump; jump 10 in a row to burst it ----
+const BURST_AT = +URLP.get('burst') || 10;
+function bubbleJump(tr, t, hue){
+  if (t - (tr.bubT || -9) > 2.2) tr.bub = 0;          // the streak resets if you stop jumping for 2 seconds
+  tr.bub = (tr.bub || 0) + 1; tr.bubT = t; tr.bubHue = hue;
+  sfx('bubble', tr.bub);
+  if (tr.bub === 5) say('Halfway!', 1); else if (tr.bub === BURST_AT - 2) say('Almost there!', 1);
+  if (tr.bub >= BURST_AT) {
+    const { x, y, r } = bubbleGeo(tr, t);
+    blasts.push({ type: 'radial', x, y, t0: t, hue, S: tr.S, power: .6, dur: 1 });
+    blasts.push({ type: 'ring', x, y, t0: t, hue: hue + 60, S: tr.S * 2, dur: .8 });
+    for (let n = 0; n < 70; n++) { const a = rnd(0, TAU), v = rnd(10, 40); addBit(pick(['star', 'heart', 'spark', 'diamond']), x + Math.cos(a) * r, y + Math.sin(a) * r, rnd(0, 360), tr.S * rnd(1, 1.8), Math.cos(a) * v, Math.sin(a) * v - 10); }
+    for (let n = 0; n < 14; n++) addSmoke(x, y, hue + rnd(-40, 40), tr.S, rnd(-8, 8), rnd(-8, 8), 1.6);
+    pop('CONGRATS! BUBBLE BURST!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue);
+    sfx('burst'); say(pick(['Congrats! You burst the bubble!', 'Yay! Bubble burst!', 'Woohoo! You did it!']), 3);
+    flashA = Math.max(flashA, .35); shake = Math.max(shake, 14); tr.bub = 0; tr.bubT = -9;
+  }
+}
+function bubbleGeo(tr, t){
+  const h = tr.head, n = tr.bub || 0, age = t - (tr.bubT || -9);
+  const r = h.u * (.45 + n * .07) * (1 + Math.max(0, .25 - age) * 1.2) * (1 + Math.sin(t * 3 + tr.born) * .03);
+  const top = (showText ? HUD_H() : 0) + r * 1.1, above = h.y - h.u * 2.6 - r;
+  if (above >= top) return { x: h.x, y: above, r };
+  // no room above the head (standing close): float it beside the head, on the side facing the middle of the screen
+  const side = h.x < W / 2 ? 1 : -1;
+  return { x: clamp(h.x + side * (h.u * 1.5 + r), r, W - r), y: Math.max(top, h.y), r };
+}
+function drawBubbles(t){
+  for (const tr of tracks) {
+    if (!tr.bub) continue;
+    const age = t - tr.bubT; if (age > 2.2) { tr.bub = 0; continue; }
+    const a = age > 1.7 ? 1 - (age - 1.7) / .5 : 1, { x, y, r } = bubbleGeo(tr, t), hue = tr.bubHue;
+    const g = ctx.createRadialGradient(x - r * .3, y - r * .35, r * .1, x, y, r);
+    g.addColorStop(0, hsl(hue, 100, 90, .05 * a)); g.addColorStop(.8, hsl(hue + 40, 100, 70, .12 * a)); g.addColorStop(1, hsl(hue + 80, 100, 80, .35 * a));
+    ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.strokeStyle = hsl(hue + 60, 100, 85, .7 * a); ctx.lineWidth = Math.max(1.5, r * .025); ctx.stroke();
+    ctx.strokeStyle = `rgba(255,255,255,${.75 * a})`; ctx.lineWidth = Math.max(2, r * .05); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(x, y, r * .78, Math.PI * 1.1, Math.PI * 1.35); ctx.stroke();
+    const fs = r * (age < .15 ? 1.2 - age * 2 : .9);
+    ctx.globalAlpha = a; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `200 ${fs}px ${GF}`; ctx.shadowColor = hsl(hue, 100, 65); ctx.shadowBlur = fs * .3; ctx.fillText(tr.bub, x, y + fs * .04); ctx.shadowBlur = 0;
+    ctx.font = `400 ${Math.max(10, r * .14)}px ${GF}`; ctx.letterSpacing = `${r * .03}px`; ctx.globalAlpha = a * .7;
+    ctx.fillText(`/ ${BURST_AT}`, x, y + r * .58); ctx.letterSpacing = '0px';
   }
   ctx.globalAlpha = 1;
 }
@@ -1201,7 +1280,7 @@ function drawHUD(t){
   if (STATS.charge > .05 || STATS.aura > .05) want = 0;
   if (want !== hudPage) { hudPage = want; hudPageT = t; }
   const group = GROUPS[hudPage], moves = group.ids.map(id => MOVES.find(m => m.id === id)), fadeIn = clamp((t - hudPageT) / .5, 0, 1);
-  const n = moves.length, hh = HUD_H(), cw = clamp(W * .09, 110, 200), x0 = W / 2 - cw * n / 2, ps = hh * .5, py = hh * .1 + ps * .5;
+  const n = moves.length, hh = HUD_H(), cw = clamp(W * (FULL ? .09 : .13), 110, 260), x0 = W / 2 - cw * n / 2, ps = hh * .5, py = hh * .1 + ps * .5;
   const dim = (tracks.length ? 1 : .55) * fadeIn, hue = pal(0, t);
   { const fs = clamp(cw * .075, 9, 13); ctx.globalAlpha = .5 * dim; ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     ctx.font = `600 ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .35}px`; ctx.fillText(group.title, x0 - fs, py); }
@@ -1231,13 +1310,13 @@ function collabs(t, k){
       if (p.v < .5 || q.v < .5 || dist(p, q) > Math.max(50, W * .05)) continue;
       const m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
       if (t - A.collab > 1.5) { sfx('collab'); hudHit('collab'); for (let n = 0; n < 30; n++) addBit('spark', m.x, m.y, rnd(0, 360), (A.S + B.S) / 2); for (let n = 0; n < 12; n++) addSmoke(m.x, m.y, rnd(0, 360), A.S, rnd(-6, 6), rnd(-6, 6), 1.5); }
-      A.collab = B.collab = t; A.collabAt = m;
+      A.collab = B.collab = t; A.collabAt = B.collabAt = m;
       const hA = A.head, hB = B.head;
       ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(hA.x, hA.y);
       for (let s = 1; s < 12; s++) { const f = s / 12; ctx.lineTo(hA.x + (hB.x - hA.x) * f + rnd(-8, 8), hA.y + (hB.y - hA.y) * f + rnd(-8, 8) - Math.sin(f * Math.PI) * 40); }
       ctx.lineTo(hB.x, hB.y); ctx.stroke();
     }
-    if (t - A.collab < 1.5 && showText) {
+    if (t - A.collab < 1.5 && showText && A.collabAt) {
       const fs = clamp(W / 50, 16, 34), x = A.collabAt.x, y = Math.max(fs * 4, A.collabAt.y - fs * 2);
       ctx.globalAlpha = 1 - (t - A.collab) / 1.5; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `300 ${fs}px "Segoe UI",system-ui,sans-serif`;
       ctx.letterSpacing = `${fs * .35}px`; ctx.fillText('COLLAB MODE', x + fs * .17, y); ctx.letterSpacing = '0px'; ctx.globalAlpha = 1;
@@ -1285,7 +1364,7 @@ function renderHostCrisp(t){
   ctx.beginPath(); ctx.arc(head.x, head.y + head.u * .17, head.u * .12, .15 * Math.PI, .85 * Math.PI); ctx.lineWidth = head.u * .03; ctx.strokeStyle = '#140c2a'; ctx.stroke();
   // invitation text
   const i = Math.floor(t / 4) % INVITES.length;
-  if (i !== host.line) { host.line = i; sfx('invite', 64 + SCALE[i % 5]); }
+  if (i !== host.line) { host.line = i; sfx('invite', 64 + SCALE[i % 5]); if (i === 0) say(pick(['Hey you! Come play with me!', 'Psst! Come closer!', 'Hello! Wanna see your superpower?']), 0); }
   const _u = 0, ph = (t / 4) % 1, a = Math.min(1, Math.sin(ph * Math.PI) * 2.2) * host.alpha;
   const [l1, l2] = typeof INVITES[i] === 'function' ? INVITES[i]() : INVITES[i], f = clamp(W / 26, 22, 70);
   const bg = ctx.createRadialGradient(W / 2, H * .82, 0, W / 2, H * .82, W * .4); bg.addColorStop(0, 'rgba(3,2,10,.75)'); bg.addColorStop(1, 'rgba(3,2,10,0)');
@@ -1303,19 +1382,22 @@ function renderHostCrisp(t){
 //  UI
 // =====================================================================================
 let showLabels = true, showText = true, showFps = false, fps = 60, lastSeen = 0, demoIdle = false;
+let nearMsgT = -9;
 function drawUI(t){
   if (!showText) return;
   const f = clamp(W / 100, 10, 16);
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
   ctx.font = `300 ${f}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${f * .5}px`;
   ctx.globalAlpha = .6; ctx.fillText(TITLE, f * 2, H - f * 3.9); ctx.globalAlpha = .3; ctx.fillText(SUB, f * 2, H - f * 2.2);
-  if (REC.best || REC.streak) { ctx.globalAlpha = .45; ctx.textAlign = 'right';
+  if (FULL && (REC.best || REC.streak)) { ctx.globalAlpha = .45; ctx.textAlign = 'right';
     ctx.fillText(`TODAY  ·  FASTEST DASH ${REC.best || '–'}s  ·  MOST JUMPS ${REC.streak}`, W - f * 2, H - f * .9); ctx.textAlign = 'left'; }
   if (tracks.length && game.state === 'idle') {
     const tip = TIPS[Math.floor(t / 6) % TIPS.length], ph = (t / 6) % 1;
     ctx.globalAlpha = Math.min(1, Math.sin(ph * Math.PI) * 2) * .6; ctx.textAlign = 'center';
     ctx.fillText(tip, W / 2 + f * .25, H - f * 2.5);
   }
+  if (t - nearMsgT < 2.5) { ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.fillStyle = '#ff7';
+    ctx.fillText(`CROWD FILTER ${Math.round(NEAR * 100)}  ·  ${NEAR >= .14 ? 'ONLY PEOPLE VERY CLOSE' : NEAR >= .08 ? 'NEARBY PEOPLE' : 'EVERYONE'}  ·  [ ]`, W / 2, H * .5); ctx.fillStyle = '#fff'; }
   if (showFps) { ctx.globalAlpha = 1; ctx.letterSpacing = '0px'; ctx.textAlign = 'right'; ctx.font = '13px monospace'; ctx.fillStyle = '#7f7';
     ctx.fillText(`${fps | 0} fps · ${tracks.length} people · ${smoke.length} smoke · ${bits.length} bits`, W - 14, 20); }
   ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
@@ -1331,6 +1413,9 @@ function detect(now, t){
   if (demo) poses = demoPeople(t);
   else { if (!landmarker || video.readyState < 2 || video.currentTime === lastVT) return;
     lastVT = video.currentTime; poses = landmarker.detectForVideo(video, now).landmarks || []; }
+  // keep only people close to the screen, biggest (closest) first
+  const size = lm => Math.max(Math.abs(lm[11].x - lm[12].x), Math.hypot((lm[11].x + lm[12].x - lm[23].x - lm[24].x) / 2, (lm[11].y + lm[12].y - lm[23].y - lm[24].y) / 2) * .7);
+  poses = poses.filter(lm => size(lm) >= NEAR).sort((a, b) => size(b) - size(a)).slice(0, MAX_PEOPLE);
   updateTracks(poses, t);
 }
 
@@ -1365,7 +1450,7 @@ function frame(now){
   ctx.drawImage(cloudCv, 0, 0, cloudCv.width, cloudCv.height, 0, 0, W, H);
   ctx.globalCompositeOperation = 'source-over';
   for (const tr of tracks) renderCrispPerson(tr, t, k);
-  collabs(t, k);
+  if (FULL) collabs(t, k);
   drawBits(k, t);
   blastsCrisp(t);
   drawSplats(t);
@@ -1379,6 +1464,7 @@ function frame(now){
   drawPops(t);
   if (game.state === 'idle') drawHUD(t); else drawGameHUD(t);
   drawJumpNums(t);
+  if (!FULL) drawBubbles(t);
   renderHostCrisp(t);
   drawUI(t);
   audioUpdate(t);
@@ -1413,7 +1499,7 @@ function demoPeople(t){
     const hL = { x: x0 + .045, y: .67 }, hR = { x: x0 - .045, y: .67 }; set(23, hL.x, hL.y); set(24, hR.x, hR.y);
     const kL = limb(hL, .08, .15), kR = limb(hR, -.08, .15); set(25, kL.x, kL.y); set(26, kR.x, kR.y);
     const nL = limb(kL, 0, .14), nR = limb(kR, 0, .14); set(27, nL.x, nL.y); set(28, nR.x, nR.y);
-    if (k === 0) { const jp = t % 15; if (jp < 2.6) { const dy = -Math.max(0, Math.sin(jp / .65 * TAU)) * .09; for (const q of p) q.y += dy; } } // jump bursts → starts the game
+    if (k === 0) { const jp = (t % 30) - 8; if (jp > 0 && jp < 7) { const dy = -Math.max(0, Math.sin(jp / .65 * TAU)) * .09; for (const q of p) q.y += dy; } } // jump bursts → starts the game
     out.push(p);
   }
   return out;
@@ -1427,7 +1513,7 @@ async function loadModel(){
   status('Loading…');
   const vision = await import(`${LIB}/vision_bundle.mjs`);
   const files = await vision.FilesetResolver.forVisionTasks(`${LIB}/wasm`);
-  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: MAX_PEOPLE,
+  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: MAX_PEOPLE + 3,
     minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5 });
   try { landmarker = await vision.PoseLandmarker.createFromOptions(files, opts('GPU')); }
   catch (e) { console.warn('GPU unavailable, using CPU', e); landmarker = await vision.PoseLandmarker.createFromOptions(files, opts('CPU')); }
@@ -1458,7 +1544,9 @@ addEventListener('keydown', async e => {
   if (key === 'l') showLabels = !showLabels;
   if (key === 'h') showText = !showText;
   if (key === 'p') showFps = !showFps;
-  if (key === 'g' && game.state === 'idle') startGame(t);
+  if (key === 'v') { voiceOn = !voiceOn; if (!voiceOn) speechSynthesis.cancel(); }
+  if (FULL && key === 'g' && game.state === 'idle') startGame(t);
+  if (key === '[' || key === ']') { NEAR = clamp(NEAR + (key === ']' ? .02 : -.02), 0, .4); nearMsgT = t; }
   if (key === 'm' && AU.ac) { AU.on = !AU.on; AU.master.gain.setTargetAtTime(AU.on ? AU.vol : 0, AU.ac.currentTime, .1); }
   if (key === 'n') tracks.forEach(tr => { if (t > tr.switchT) transform(tr, t); });
   if (key === 'd') { demo = !demo; demoIdle = false; tracks.forEach(tr => tr.seen = -99); }

@@ -33,6 +33,24 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 - High-five a friend → "COLLAB MODE" light bridge
 - The whole scene slowly drifts through light palettes (dawn, aurora, sunset, ocean, dusk)
 
+**Simple mode (default, best for a crowd):** just three super moves, each with a cute voice that says it out loud.
+- **Energy Blast:** hold both hands together in front of you (a glowing ball charges, and the voice says "Charging up…"),
+  then push and a beam fires: "Kaboom!"
+- **Big Heart:** curve both arms over your head with your hands touching: a giant glowing heart and "Aww, love!"
+- **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
+  bursts with confetti, "CONGRATS! BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
+- New people also hear "You're a future UI Designer!", and the host calls out "Hey you! Come play with me!"
+
+The voice uses the laptop's built-in offline speech, so no internet is needed. Press **V** to turn the voice off.
+For everything else (power up, shockwave, air draw, paint splash, frame it, collab and the DESIGN DASH race game),
+open `http://localhost:8000/?mode=full`.
+
+**Crowd filter:** only people close to the screen are tracked (up to 4, closest first), so the crowd behind doesn't
+join in. Press **]** to only track people standing closer, **[** to allow people further away. The current setting
+shows on screen for a moment.
+
+*Full mode (`?mode=full`)*
+
 **Moves bar:** outline pictograms across the top show the moves and light up when someone does one. The bar alternates
 between two groups and jumps to whichever group was just used.
 
@@ -77,13 +95,14 @@ Then click **START**, allow the camera, and press **F** for fullscreen. **DEMO**
 (host → 1 → 2 → 3 people) without a camera.
 
 ## Keys
-F fullscreen · M sound on/off · N new superpower for everyone · L labels · H hide text · C next camera · G start game · D demo · P fps · Esc menu
+F fullscreen · M sound on/off · V voice on/off · [ ] crowd filter · N new superpower for everyone · L labels · H hide text · C next camera · G start game · D demo · P fps · Esc menu
 
 ## Options (add to the address, e.g. http://localhost:8000/?model=full&cloud=3)
 - `model=full` more accurate tracking (use on a powerful PC)
 - `cloud=3` finer, smoother clouds (powerful PC); `cloud=5` faster
 - `target=10` points to win DESIGN DASH (default 15) · `gametime=60` race time limit
 - `switch=40` seconds per superpower · `people=4` max people · `puffs=170` cloud density
+- `near=0.1` crowd filter (higher = only people closer) · `burst=10` jumps to burst the bubble · `voice=0` no voice
 - `vol=0.8` volume · `sound=0` start muted
 - `title=...&sub=...` on-screen text
 
