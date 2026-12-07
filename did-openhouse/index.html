@@ -26,7 +26,7 @@
 <div id="start">
   <p id="subT">OPEN HOUSE</p>
   <h1 id="mainT">DIPLOMA IN DESIGN</h1>
-  <p>DISCOVER YOUR DESIGN SUPERPOWER</p>
+  <p>DISCOVER YOUR DESIGN SUPERPOWER · DISCOVER A GREATER ME</p>
   <div class="row"><button id="go">START</button><button id="demoBtn">DEMO</button></div>
   <div id="status"></div>
   <div id="keys">F fullscreen · M sound on/off · V voice on/off · B jump music on/off · N new superpower for everyone · L labels · H hide text · C next camera · D demo people · G start game · [ ] crowd filter · P fps · Esc menu</div>
@@ -83,17 +83,21 @@ const MOVES = [
   { id: 'splash', name: 'PAINT SPLASH', how: 'OPEN ARMS → CLAP' },
   { id: 'frame',  name: 'FRAME IT',     how: 'FRAME WITH HANDS' },
   { id: 'collab', name: 'COLLAB',       how: 'HIGH-FIVE' },
-  { id: 'shake',    name: 'HANDSHAKE',  how: 'SHAKE A FRIEND\'S HAND' },
+  { id: 'shake',    name: 'TEAMWORK',   how: 'HOLD HANDS WITH A FRIEND' },
   { id: 'highfive', name: 'HIGH FIVE',  how: 'HIGH-FIVE A FRIEND' },
-  { id: 'circle',   name: 'BIG CIRCLE', how: 'JOIN BOTH HANDS' },
+  { id: 'circle',   name: 'BIG CIRCLE', how: 'HOLD BOTH HANDS' },
 ];
 // the moves bar alternates between these two groups
 const GROUPS = FULL ? [
   { title: 'POWER MOVES',  ids: ['blast', 'power', 'shock', 'jump', 'switch'] },
   { title: 'DESIGN MOVES', ids: ['draw', 'splash', 'frame', 'heart', 'collab'] },
 ] : [{ title: 'SUPER MOVES', ids: ['blast', 'heart', 'jump'] }, { title: 'TEAM MOVES', ids: ['shake', 'highfive', 'circle'] }];
+// RP "Greater Me" lines (edit freely)
+const GREATER = { team: 'TOGETHER, WE ACHIEVE GREATER', me: 'DISCOVER A GREATER ME', burst: 'THAT\'S A GREATER YOU!' };
 // What the cloud host says while nobody is in front of the screen
 const INVITES = [
+  [GREATER.me, 'STEP INTO THE LIGHT TO FIND YOUR DESIGN SUPERPOWER'],
+  [GREATER.team, 'BRING A FRIEND · HOLD HANDS · SEE WHAT HAPPENS'],
   ['HEY, YOU THERE!', ''],
   ['YES — YOU.', 'COME CLOSER'],
   ['EVER WONDERED WHAT KIND', 'OF DESIGNER YOU COULD BE?'],
@@ -103,7 +107,7 @@ const INVITES = [
   () => !FULL ? ['TRY AN ENERGY BLAST', 'HANDS TOGETHER… THEN PUSH!'] : REC.best ? [`TODAY'S FASTEST: ${REC.best}s`, `JUMP 3 TIMES · RACE TO ${TARGET} · BEAT IT!`] : ['JUMP 3 TIMES', 'TO PLAY DESIGN DASH'],
 ];
 // Rotating tips while people are playing
-const TIPS = !FULL ? ['HANDS TOGETHER, CHARGE… THEN PUSH!', 'MAKE A HEART OVER YOUR HEAD', 'JUMP 10 TIMES TO BURST YOUR BUBBLE', 'SHAKE HANDS WITH A FRIEND', 'JOIN BOTH HANDS WITH A FRIEND · BIG CIRCLE', 'TRY AN ENERGY BLAST WITH A FRIEND', `THIS COULD BE YOU · ${TITLE}`] : ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
+const TIPS = !FULL ? ['HANDS TOGETHER, CHARGE… THEN PUSH!', 'MAKE A HEART OVER YOUR HEAD', 'JUMP 10 TIMES TO BURST YOUR BUBBLE', 'HOLD HANDS WITH A FRIEND · NICE TEAMWORK', 'HOLD BOTH HANDS WITH A FRIEND · BIG CIRCLE', 'TRY AN ENERGY BLAST WITH A FRIEND', `THIS COULD BE YOU · ${TITLE}`, `${GREATER.me} · ${TITLE}`, GREATER.team] : ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
 
 document.getElementById('mainT').textContent = TITLE;
 document.getElementById('subT').textContent = SUB;
@@ -174,7 +178,8 @@ function makeBody(n, headShare = .2){
 }
 function stepBody(body, P, head, S, hue, alpha, k, t, stiff = .05, hueSpread = 1){
   cctx.globalCompositeOperation = 'lighter';
-  for (const d of body) {
+  const lim = Math.ceil(body.length * crowdK());
+  for (let bi = 0; bi < lim; bi++) { const d = body[bi];
     let tx, ty;
     if (d.head) { const a = d.ang + t * .25; tx = head.x + Math.cos(a) * head.u * .45 * d.rad; ty = head.y + Math.sin(a) * head.u * .6 * d.rad; }
     else {
@@ -195,8 +200,11 @@ function scatter(body, power){ for (const d of body) { const a = rnd(0, TAU), s 
 
 // free smoke puffs (hand trails, bursts) on the cloud layer
 const smoke = [];
+// with 3+ people the screen gets busy, so every person gets fewer cloud puffs, smoke and sparkles
+const crowdK = () => tracks.length > 3 ? .45 : tracks.length > 2 ? .6 : 1;
 function addSmoke(x, y, hue, S, vx = 0, vy = 0, size = 1){
-  if (smoke.length > 700) smoke.shift();
+  const ck = crowdK(); if (ck < 1 && Math.random() > ck) return;
+  while (smoke.length > 700 * ck) smoke.shift();
   smoke.push({ x, y, vx: vx * .2 + rnd(-.4, .4), vy: vy * .2 + rnd(-.9, -.1), r: rnd(10, 22) * S * size, life: 1, decay: rnd(.008, .016), hue });
 }
 function stepSmoke(k){
@@ -214,7 +222,8 @@ function stepSmoke(k){
 const bits = [];
 const LETTERS = 'AaBgR&?Qéfk@';
 function addBit(kind, x, y, hue, S, vx = 0, vy = 0){
-  if (bits.length > 900) bits.shift();
+  const ck = crowdK(); if (ck < 1 && Math.random() > ck) return;
+  while (bits.length > 900 * ck) bits.shift();
   const a = rnd(0, TAU), sp = rnd(.3, 2);
   bits.push({ kind, x, y, vx: vx * .2 + Math.cos(a) * sp, vy: vy * .2 + Math.sin(a) * sp - .3, life: 1, decay: rnd(.008, .018), hue: hue + rnd(-20, 20),
     size: rnd(4, 10) * S, rot: rnd(0, TAU), vr: rnd(-.05, .05), ch: pick(LETTERS), c: Math.random() * 1000 | 0 });
@@ -844,6 +853,8 @@ function sfx(name, arg){
     case 'shake': [0, 4, 7, 12].forEach((s, i) => tone(mtof(60 + s), 2, 'sine', .08, i * .09)); tone(mtof(84), 1.2, 'triangle', .04, .4); break;
     case 'five': noiseHit(.18, 2500, 1200, .5, 'bandpass'); [0, 7, 12, 19].forEach((s, i) => tone(mtof(72 + s), .9, 'triangle', .06, .03 + i * .04)); break;
     case 'circle': noiseHit(1.4, 200, 4000, .15); [0, 4, 7, 11, 12, 16, 19, 23, 24].forEach((s, i) => tone(mtof(60 + s), 2.2, 'sine', .06, i * .07)); [0, 7, 12].forEach(s => tone(mtof(48 + s), 3, 'sawtooth', .025, .1, .3)); break;
+    case 'fill': tone(mtof(67 + [0, 4, 7, 12, 16, 19][Math.min(arg, 6) - 1]), .4, 'sine', .08); break;
+    case 'teamwork': [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => tone(mtof(60 + s), 2.2, 'triangle', .06, i * .06)); [0, 4, 7].forEach(s => tone(mtof(48 + s), 3, 'sine', .08, .3)); noiseHit(1, 3000, 9000, .06, 'highpass'); break;
     case 'tick': tone(mtof(76), .35, 'sine', .14); tone(mtof(88), .2, 'triangle', .04); break;
     case 'go': [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => tone(mtof(60 + s), 1.6, 'sawtooth', .03, i * .03)); noiseHit(.9, 300, 7000, .2); break;
     case 'collect': tone(mtof(arg), .45, 'triangle', .08); tone(mtof(arg + 12), .3, 'sine', .04, .04); break;
@@ -1104,7 +1115,7 @@ function bubbleJump(tr, t, hue){
     blasts.push({ type: 'ring', x, y, t0: t, hue: hue + 60, S: tr.S * 2, dur: .8 });
     for (let n = 0; n < 70; n++) { const a = rnd(0, TAU), v = rnd(10, 40); addBit(pick(['star', 'heart', 'spark', 'diamond']), x + Math.cos(a) * r, y + Math.sin(a) * r, rnd(0, 360), tr.S * rnd(1, 1.8), Math.cos(a) * v, Math.sin(a) * v - 10); }
     for (let n = 0; n < 14; n++) addSmoke(x, y, hue + rnd(-40, 40), tr.S, rnd(-8, 8), rnd(-8, 8), 1.6);
-    pop('CONGRATS! BUBBLE BURST!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue);
+    pop('CONGRATS! BUBBLE BURST!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue); pop(GREATER.burst, tr.head.x, tr.head.y + tr.head.u * 1.6, hue);
     sfx('burst'); say(pick(['Congrats! You burst the bubble!', 'Yay! Bubble burst!', 'Woohoo! You did it!']), 3);
     flashA = Math.max(flashA, .35); shake = Math.max(shake, 14); tr.bub = 0; tr.bubT = -9;
   }
@@ -1350,7 +1361,7 @@ function drawHUD(t){
   let want = Math.floor(t / 9) % GROUPS.length;
   const recent = Object.entries(hudHits).filter(([, tt]) => t - tt < 3.5).sort((a, b) => b[1] - a[1])[0];
   if (recent) want = GROUPS.findIndex(g => g.ids.includes(recent[0]));
-  if (!FULL && tracks.length < 2 && !recent) want = 0;
+  if (!FULL && (tracks.filter(tr => t - tr.born > 2).length < 2 || want < 0)) want = 0;
   if (STATS.charge > .05 || STATS.aura > .05) want = 0;
   if (want !== hudPage) { hudPage = want; hudPageT = t; }
   const group = GROUPS[hudPage], moves = group.ids.map(id => MOVES.find(m => m.id === id)), fadeIn = clamp((t - hudPageT) / .5, 0, 1);
@@ -1380,55 +1391,85 @@ function drawHUD(t){
 //  big circle (two people join BOTH hands, e.g. one pair overhead, one pair low)
 // =====================================================================================
 const duos = {};
+const HOLD = +URLP.get('hold') || 3;   // seconds two people must hold hands to fill the teamwork bar
 function teamMoves(t, k, dt){
   for (const key in duos) if (t - duos[key].last > 2) delete duos[key];
   for (let i = 0; i < tracks.length; i++) for (let j = i + 1; j < tracks.length; j++) {
     const A = tracks[i], B = tracks[j], key = A.born + ':' + B.born;
     const d = duos[key] || (duos[key] = { shake: 0, circle: 0, shakeT: -9, fiveT: -9, circleT: -9, on: false });
     d.last = t;
-    const sw = (Math.max(40, dist(A.pts[11], A.pts[12])) + Math.max(40, dist(B.pts[11], B.pts[12]))) / 2, reach = sw * .6;
-    const contacts = [];
+    const scale = tr => { const P = tr.pts, mid = (a, b) => ({ x: (P[a].x + P[b].x) / 2, y: (P[a].y + P[b].y) / 2 });
+      return Math.max(40, dist(P[11], P[12]), dist(mid(11, 12), mid(23, 24)) * .75); };
+    const sw = (scale(A) + scale(B)) / 2, reach = sw * .7;
+    const hand = (tr, i) => tr.pts[i].v > .2 ? tr.pts[i] : tr.pts[i + 4].v > .2 ? tr.pts[i + 4] : null;
+    const contacts = [], hs = [];
     for (const a of [15, 16]) for (const b of [15, 16]) {
-      const p = A.pts[a], q = B.pts[b];
-      if (p.v > .35 && q.v > .35 && dist(p, q) < reach) contacts.push({ a, b, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+      const p = hand(A, a), q = hand(B, b);
+      if (p && q && dist(p, q) < reach) contacts.push({ a, b, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
     }
+    for (const tr of [A, B]) for (const i of [15, 16]) { const h = hand(tr, i); if (h) hs.push(h); }
     let two = null;
     for (const c1 of contacts) for (const c2 of contacts) if (c1.a !== c2.a && c1.b !== c2.b) two = [c1, c2];
+    // facing each other holding both hands: all four hands end up bunched together in the middle
+    if (!two && hs.length === 4) { const c = { x: hs.reduce((s, h) => s + h.x, 0) / 4, y: hs.reduce((s, h) => s + h.y, 0) / 4 };
+      if (hs.every(h => dist(h, c) < reach * .9)) two = [{ x: c.x, y: c.y - 1 }, { x: c.x, y: c.y + 1 }]; }
     const one = contacts[0], hue = (personHue(A, t) + personHue(B, t)) / 2;
     const shY = Math.min((A.pts[11].y + A.pts[12].y) / 2, (B.pts[11].y + B.pts[12].y) / 2);
     // BIG CIRCLE
     d.circle = two ? d.circle + dt : Math.max(0, d.circle - dt * 1.5);
     if (two) { const ca = { x: (A.pts[11].x + A.pts[12].x + B.pts[11].x + B.pts[12].x) / 4, y: (A.pts[11].y + A.pts[12].y + B.pts[11].y + B.pts[12].y) / 4 };
       d.cx = ca.x; d.cy = ca.y; d.r = Math.max(sw * 1.6, ...two.map(c => Math.hypot(c.x - ca.x, c.y - ca.y) * 1.08)); }
-    if (d.circle > .4 && !d.on) {
+    const barX = (A.head.x + B.head.x) / 2, barY = Math.max(HUD_H() + sw * .5, Math.min(A.head.y, B.head.y) - sw * .35), barW = clamp(Math.abs(B.head.x - A.head.x) * .9, sw * 1.6, sw * 3);
+    if (d.circle > HOLD && !d.on) {
       d.on = true; d.circleT = t; hudHit('circle'); sfx('circle'); flashA = Math.max(flashA, .3); shake = Math.max(shake, 10);
       for (let n = 0; n < 60; n++) { const a = rnd(0, TAU); addBit(pick(['star', 'heart', 'spark']), d.cx + Math.cos(a) * d.r, d.cy + Math.sin(a) * d.r, rnd(0, 360), sw / 90, Math.cos(a) * 20, Math.sin(a) * 20); }
-      pop('BEST TEAM EVER!', d.cx, Math.max(HUD_H() + 40, d.cy - d.r * .2), hue); say(pick(['Woah! A circle of friends!', 'Best team ever!', 'Team power!']), 3);
+      pop('NICE TEAMWORK!', d.cx, Math.max(HUD_H() + 40, d.cy - d.r * .2), hue); pop(GREATER.team, d.cx, Math.max(HUD_H() + 40, d.cy - d.r * .2), hue);
+      say(pick(['Together, we achieve greater!', 'Woah! Best team ever!', 'Team power!']), 3);
     }
+    if (d.on) d.circle = Math.min(d.circle, HOLD + .6);
     if (d.on && d.circle <= 0) d.on = false;
     if (d.circle > .05 && d.r) drawCircle(d, t, sw);
-    if (two) continue;
-    // HIGH FIVE / HANDSHAKE
+    if (two && !d.on) { holdTicks(d, 'cTick', d.circle); drawHoldBar(barX, barY, barW, d.circle / HOLD, hue, 'HOLD BOTH HANDS…'); }
+    if (two) { d.shake = 0; d.held = false; continue; }
+    // HIGH FIVE (hands meet up high) — display only
     if (one && one.y < shY - sw * .25) {
       if (t - d.fiveT > 2) {
         d.fiveT = t; hudHit('highfive'); sfx('five'); shake = Math.max(shake, 8);
         blasts.push({ type: 'ring', x: one.x, y: one.y, t0: t, hue, S: sw / 60, dur: .7 });
         for (let n = 0; n < 40; n++) addBit(pick(['star', 'spark']), one.x, one.y, rnd(0, 360), sw / 90, rnd(-35, 35), rnd(-35, 35));
-        pop('HIGH FIVE!', one.x, Math.max(HUD_H() + 40, one.y - sw * .6), hue); say(pick(['High five!', 'Up top!', 'Yeah!']), 2);
+        pop('HIGH FIVE!', one.x, Math.max(HUD_H() + 40, one.y - sw * .6), hue);
       }
       d.shake = 0;
     } else if (one) {
-      d.shake += dt; d.sx = one.x; d.sy = one.y;
-      if (d.shake > .35 && t - d.shakeT > 3) {
-        d.shakeT = t; hudHit('shake'); sfx('shake');
-        for (let n = 0; n < 30; n++) addBit('spark', one.x, one.y, hue + rnd(-30, 30), sw / 90, rnd(-20, 20), rnd(-25, 10));
-        for (let n = 0; n < 8; n++) addSmoke(one.x, one.y, hue, sw / 90, rnd(-5, 5), rnd(-5, 2), 1.4);
-        pop('NICE TO MEET YOU!', (A.head.x + B.head.x) / 2, Math.max(HUD_H() + 40, Math.min(A.head.y, B.head.y) - sw * .4), hue);
-        say(pick(['Nice to meet you!', 'Hello, friend!', 'Design buddies!']), 2);
+      // HOLD HANDS: a bar fills while they keep holding; when full → NICE TEAMWORK! (once per hold)
+      if (!d.held) d.shake += dt;
+      drawShake(A, B, one, hue, t);
+      if (!d.held) { holdTicks(d, 'sTick', d.shake); drawHoldBar(barX, barY, barW, d.shake / HOLD, hue, 'KEEP HOLDING HANDS…'); }
+      if (!d.held && d.shake > HOLD) {
+        d.held = true; d.shakeT = t; hudHit('shake'); sfx('teamwork'); flashA = Math.max(flashA, .25); shake = Math.max(shake, 8);
+        for (let n = 0; n < 50; n++) addBit(pick(['star', 'spark', 'heart']), one.x, one.y, hue + rnd(-60, 60), sw / 90, rnd(-30, 30), rnd(-35, 10));
+        for (let n = 0; n < 10; n++) addSmoke(one.x, one.y, hue, sw / 90, rnd(-5, 5), rnd(-5, 2), 1.4);
+        blasts.push({ type: 'ring', x: one.x, y: one.y, t0: t, hue, S: sw / 50, dur: .9 });
+        const px = barX, py = Math.max(HUD_H() + 40, barY + sw * .2);
+        pop('NICE TEAMWORK!', px, py, hue); pop(pick([GREATER.team, GREATER.team, 'GREAT COLLABORATION!', 'TEAM ACHIEVEMENT!']), px, py, hue);
       }
-      if (d.shake > .2) drawShake(A, B, one, hue, t);
-    } else d.shake = Math.max(0, d.shake - dt * 2);
+    } else { d.shake = Math.max(0, d.shake - dt * 1.5); if (!d.shake) d.held = false; }
   }
+}
+// rising notes while a hold bar fills (one every half second)
+function holdTicks(d, key, v){ const n = Math.floor(v / .5); if (n > (d[key] || 0)) { d[key] = n; sfx('fill', n); } if (v < .5) d[key] = 0; }
+function drawHoldBar(x, y, w, p, hue, label){
+  p = clamp(p, 0, 1); if (p < .03) return;
+  const h = Math.max(10, w * .07), r = h / 2, a = clamp(p * 6, 0, 1);
+  ctx.save(); ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(10,6,25,.55)'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - r, w, h, r); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+  const g = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0); g.addColorStop(0, hsl(hue - 40, 100, 65)); g.addColorStop(1, hsl(hue + 40, 100, 75));
+  ctx.fillStyle = g; ctx.shadowColor = hsl(hue, 100, 65); ctx.shadowBlur = h;
+  ctx.beginPath(); ctx.roundRect(x - w / 2 + 2, y - r + 2, Math.max(h - 4, (w - 4) * p), h - 4, r - 2); ctx.fill(); ctx.shadowBlur = 0;
+  const fs = Math.max(11, h * 1.1); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.font = `400 ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .25}px`; ctx.fillText(label, x + fs * .12, y - r - fs * .4);
+  ctx.letterSpacing = '0px'; ctx.restore();
 }
 function drawShake(A, B, c, hue, t){
   ctx.globalCompositeOperation = 'lighter';
@@ -1443,7 +1484,7 @@ function drawShake(A, B, c, hue, t){
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 function drawCircle(d, t, sw){
-  const age = t - d.circleT, f = clamp(d.circle / .4, 0, 1), pulse = d.on ? 1 + Math.max(0, .5 - age) * .5 : f * .95;
+  const age = t - d.circleT, f = d.on ? clamp(d.circle / .6, 0, 1) : clamp(d.circle / HOLD, 0, 1), pulse = d.on ? 1 + Math.max(0, .5 - age) * .5 : .95;
   const r = d.r * pulse;
   ctx.globalCompositeOperation = 'lighter';
   if (d.on) { const g = ctx.createConicGradient(t * .8, d.cx, d.cy);
@@ -1660,7 +1701,7 @@ function demoPeople(t){
       const dp = (t % 30) - 16, mx = .5 + (k ? .006 : -.006);
       const IN = (x, y) => { if (!k) { wL = { x, y }; eL = { x: (sL.x + x) / 2, y: (sL.y + y) / 2 + .03 }; } else { wR = { x, y }; eR = { x: (sR.x + x) / 2, y: (sR.y + y) / 2 + .03 }; } };
       const OUT = (x, y) => { if (!k) { wR = { x, y }; eR = { x: sR.x - .03, y: .3 }; } else { wL = { x, y }; eL = { x: sL.x + .03, y: .3 }; } };
-      if (dp > 1 && dp < 3) IN(mx, .6); else if (dp > 4 && dp < 4.5) IN(mx, .24); else if (dp > 5.5 && dp < 7.8) { IN(mx, .64); OUT(mx, .14); }
+      if (dp > .5 && dp < 4) IN(mx, .6); else if (dp > 4.3 && dp < 4.7) IN(mx, .24); else if (dp > 4.8 && dp < 8) { IN(mx, .64); OUT(mx, .14); }
     }
     set(13, eL.x, eL.y); set(14, eR.x, eR.y); set(15, wL.x, wL.y); set(16, wR.x, wR.y);
     const hL = { x: x0 + .045, y: .67 }, hR = { x: x0 - .045, y: .67 }; set(23, hL.x, hL.y); set(24, hR.x, hR.y);
