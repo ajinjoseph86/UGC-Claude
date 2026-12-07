@@ -44,20 +44,13 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 - **Legendary (rare):** about 1 in 15 new people get a golden **LEGENDARY** title instead (Creative Director, Art Director,
   Design Visionary or Design Legend), with a gold cloud, rising gold stars, a fanfare and the voice saying "Whoa! Legendary!".
   Only one legend can be on screen at a time. `?legend=10` makes it 1 in 10, `?legend=0` turns it off.
-- **Hype Meter:** a glowing bar on the right fills as everyone moves (each move adds a boost, team moves the most). When it's
-  full: fireworks across the screen, a pink pulse and "HYPE MAX! TOGETHER, WE ACHIEVE GREATER". One person dancing fills it in
-  about 20 seconds, a group much faster. `?hypetime=30` makes it slower, `?hype=0` turns it off.
 - **Jump music:** as soon as anyone starts jumping, a bouncy little band kicks in (drums, bass, chords and a catchy
   melody, all generated live). It keeps playing while anyone keeps jumping and fades out a few seconds after they stop.
   Each jump's "bloop" plays a note from the current chord, so jumping plays along with the song. Press **B** to turn it off.
-- **Team moves (two people)**, shown on the top bar (marked "MIN 2 PEOPLE"; the solo bar also says "+ TEAM MOVES · MIN 2 PEOPLE · BRING A FRIEND") once two people have been playing for a couple of seconds:
+- **Team moves (two people)**, shown on the top bar (marked "MIN 2 PEOPLE"; the solo bar also says "+ TEAM MOVES · MIN 2 PEOPLE · BRING A FRIEND") once two people have been playing for a couple of seconds. Holding hands or shaking hands never sets off an energy blast.
   - **Teamwork:** hold hands with a friend. A bar fills over 3 seconds ("KEEP HOLDING HANDS…") with rising notes, then
     "NICE TEAMWORK!" and "TOGETHER, WE ACHIEVE GREATER" burst out. Let go early and the bar drains.
-  - **Team Heart:** two friends join hands up high (above both heads) and hold. A giant heart draws itself around
-    you both: "TEAM HEART!" and "TOGETHER, WE ACHIEVE GREATER".
   - **High Five:** hands meet up high. You get a burst and "HIGH FIVE!" on screen (no voice).
-  - **Big Circle:** hold BOTH hands with a friend, either facing each other or side by side with one pair overhead.
-    The bar fills while a ring draws itself around you both, then a spinning rainbow circle and "NICE TEAMWORK!" appear.
 - **Greater Me:** the host and tips use "DISCOVER A GREATER ME" and "TOGETHER, WE ACHIEVE GREATER". Edit the `GREATER`
   list near the top of `index.html` to match RP's exact wording.
 - With 3 or more people, every person gets fewer cloud puffs and sparkles, so the screen stays clean.
