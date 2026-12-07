@@ -9,15 +9,25 @@
   body.running{cursor:none}
   video{display:none}
   canvas{position:fixed;inset:0;width:100%;height:100%}
-  #start{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;
-    background:radial-gradient(circle at 50% 45%,#1b1440,#03020a 70%)}
-  #start h1{margin:0;font-weight:200;font-size:clamp(26px,4.5vw,56px);letter-spacing:.35em;text-indent:.35em}
-  #start p{margin:0;font-weight:300;font-size:13px;letter-spacing:.5em;text-indent:.5em;opacity:.55}
-  #start .row{display:flex;gap:12px;margin-top:22px}
-  button{font:inherit;font-size:14px;letter-spacing:.3em;padding:12px 28px;border-radius:30px;cursor:pointer;color:#fff;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.35)}
-  button:hover{border-color:#fff;background:rgba(255,255,255,.12)}
-  #status{min-height:1.4em;font-size:13px;opacity:.7}
-  #keys{position:absolute;bottom:20px;font-size:11px;opacity:.35;letter-spacing:.15em}
+  #start{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;
+    background:radial-gradient(circle at 50% 45%,#1b1440,#03020a 70%);overflow:hidden;transition:opacity .8s ease,transform .8s ease}
+  #start.hide{opacity:0;transform:scale(1.04);pointer-events:none}
+  #start::before,#start::after{content:"";position:absolute;width:60vmax;height:60vmax;border-radius:50%;filter:blur(70px);opacity:.45;z-index:-1;
+    background:radial-gradient(circle,#7b5cff 0%,transparent 60%);animation:drift 18s ease-in-out infinite alternate}
+  #start::after{background:radial-gradient(circle,#ff6fb5 0%,transparent 60%);animation-duration:23s;animation-delay:-8s;opacity:.3}
+  @keyframes drift{0%{transform:translate(-30vw,-20vh) scale(.9)}50%{transform:translate(20vw,10vh) scale(1.15)}100%{transform:translate(-5vw,25vh) scale(1)}}
+  @keyframes rise{from{opacity:0;transform:translateY(14px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+  #start > *{animation:rise 1.1s cubic-bezier(.2,.7,.2,1) both}
+  #start > :nth-child(2){animation-delay:.15s} #start > :nth-child(3){animation-delay:.3s} #start > :nth-child(4){animation-delay:.45s}
+  #start h1{margin:0;font-weight:200;font-size:clamp(30px,5vw,72px);letter-spacing:.35em;text-indent:.35em;text-shadow:0 0 40px rgba(170,140,255,.55)}
+  #start p{margin:0;font-weight:300;font-size:clamp(12px,1vw,16px);letter-spacing:.5em;text-indent:.5em;opacity:.6}
+  #start .row{display:flex;gap:14px;margin-top:26px}
+  button{font:inherit;font-size:15px;letter-spacing:.3em;text-indent:.3em;padding:14px 34px;border-radius:40px;cursor:pointer;color:#fff;background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(8px);transition:all .3s ease}
+  button:hover,button:focus-visible{border-color:#fff;background:rgba(255,255,255,.14);box-shadow:0 0 28px rgba(170,140,255,.45);outline:none;transform:translateY(-1px)}
+  #go{background:linear-gradient(135deg,rgba(123,92,255,.55),rgba(255,111,181,.45));border-color:rgba(255,255,255,.5);box-shadow:0 0 30px rgba(140,110,255,.35)}
+  #status{min-height:1.4em;font-size:13px;letter-spacing:.15em;opacity:.7}
+  #keys{position:absolute;bottom:20px;left:5vw;right:5vw;font-size:11px;opacity:.3;letter-spacing:.15em;line-height:1.8}
 </style>
 </head>
 <body>
@@ -584,7 +594,7 @@ function renderCrispPerson(tr, t, k){
     const p = 1 + age / 1.8, r = h.u * (3.2 - p * 2.4);
     ctx.strokeStyle = 'rgba(230,225,255,.8)'; ctx.lineWidth = 1.5; ctx.setLineDash([h.u * .12, h.u * .08]);
     ctx.lineDashOffset = -t * 60; ctx.beginPath(); ctx.arc(h.x, h.y, r, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
-    if (showLabels) label(h, 'SCANNING YOUR DESIGN DNA' + '.'.repeat(1 + (t * 3 | 0) % 3), '', 1, false, 0);
+    if (showLabels) label(LH(tr, h), 'SCANNING YOUR DESIGN DNA' + '.'.repeat(1 + (t * 3 | 0) % 3), '', 1, false, 0);
     return;
   }
   if (!tr.revealed) { tr.revealed = true; sfx('reveal'); say(`You're a future ${per.name.split(' ').map(w => w.length <= 2 ? w : w[0] + w.slice(1).toLowerCase()).join(' ')}!`, 0); }
@@ -594,7 +604,7 @@ function renderCrispPerson(tr, t, k){
   drawIcon(per.icon, h, hue, t, fade);
   if (showLabels) {
     const big = clamp(1 - (age - 2.6) / .8, 0, 1); // big reveal for ~3 s, then settles into a small label
-    label(h, per.name, big > 0 ? 'YOU ARE A FUTURE' : 'FUTURE', fade, true, big);
+    label(LH(tr, h), per.name, big > 0 ? 'YOU ARE A FUTURE' : 'FUTURE', fade, true, big);
   }
   const together = gestures(tr, t, k, DT);
   chargeCrisp(tr, t); heartProgress(tr, t);
@@ -606,6 +616,15 @@ function renderCrispPerson(tr, t, k){
   if (game.state !== 'idle') tr.next = Math.max(tr.next, t + 8);
   else if (FULL && tr.upT > 1 && age > 6) { tr.upT = 0; transform(tr, t); hudHit('switch'); }
   else if (t > tr.next) transform(tr, t);
+}
+// label anchor: the person's head, nudged sideways so neighbours' names never collide
+const LH = (tr, h) => ({ x: tr.lxs ?? h.x, y: h.y, u: h.u });
+function spreadLabels(k){
+  const list = tracks.filter(tr => tr.head).sort((a, b) => a.head.x - b.head.x), n = list.length; if (!n) return;
+  const gap = Math.min(W * .3, W / n * .92), xs = list.map(tr => tr.head.x);
+  for (let it = 0; it < 6; it++) for (let i = 1; i < n; i++) { const d = xs[i] - xs[i - 1]; if (d < gap) { const m = (gap - d) / 2; xs[i - 1] -= m; xs[i] += m; } }
+  const lo = Math.min(...xs), hi = Math.max(...xs), sh = lo < gap * .45 ? gap * .45 - lo : hi > W - gap * .45 ? W - gap * .45 - hi : 0;
+  list.forEach((tr, i) => { const x = xs[i] + sh; tr.lxs = tr.lxs == null ? x : tr.lxs + (x - tr.lxs) * Math.min(1, .15 * k); });
 }
 function label(h, main, small, alpha, glow, big){
   let fs = clamp(h.u * (.17 + big * .17), 12, 22 + big * 30); const up = h.u * (1.95 + big * .25);
@@ -627,7 +646,12 @@ function label(h, main, small, alpha, glow, big){
 const blasts = [], pops = [];
 let shake = 0, flashA = 0;
 const STATS = { energy: 0, fs: 0, fy: 0, charge: 0, aura: 0 };
-function pop(text, x, y, hue){ const t0 = performance.now() / 1000, n = pops.filter(p => t0 - p.t0 < 1).length; pops.push({ text, x, y: y + n * clamp(W / 28, 26, 72) * 1.15, hue, t0 }); }
+// announcements: one card per area of the screen — a new one gently replaces any card nearby instead of piling on top
+function pop(text, x, y, hue, sub){
+  const t0 = performance.now() / 1000;
+  for (const q of pops) if (!q.out && Math.abs(q.x - x) < W * .28 && Math.abs(q.y - y) < H * .3) q.out = t0;
+  pops.push({ text, sub, x, y, hue, t0, life: sub ? 2.2 : 1.5 });
+}
 // ---- BIG HEART detection (pure functions; tested with tools/heart-test.js) ----
 // The pose: arms curved over the head with the hands meeting ABOVE the head, elbows raised and bowed out wide.
 // Look-alikes that must NOT count: cheering (arms straight up), clapping overhead, stretching (Y), crossed arms,
@@ -702,7 +726,7 @@ function gestures(tr, t, k, dt){
     const cx = tr.head.x, cy = (tr.head.y + hm.y) / 2;
     blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S, size: sw * .9, dur: 2.2 }); lovePulse(cx, cy);
     for (let n = 0; n < 40; n++) { const a = rnd(0, TAU); addBit('heart', cx + Math.cos(a) * sw * .6, cy + Math.sin(a) * sw * .6, 330 + rnd(-25, 25), S * rnd(.8, 1.6), Math.cos(a) * 25, Math.sin(a) * 25 - 10); }
-    pop('SPREAD THE LOVE!', tr.head.x, tr.head.y + tr.head.u * 1.6, 340); say(pick(['Aww, love!', 'Spread the love!', 'So much love!']), 2);
+    pop('SPREAD THE LOVE!', tr.head.x, tr.head.y + tr.head.u * 1.6, 340, 'DESIGN WITH HEART'); say(pick(['Aww, love!', 'Spread the love!', 'So much love!']), 2);
   }
   if (close && !overHead) {
     tr.charge = Math.min(1, tr.charge + dt / 1.1); tr.chargeAt = hm;
@@ -816,14 +840,39 @@ function blastsCrisp(t){
   }
   ctx.globalCompositeOperation = 'source-over';
 }
+const easeOutBack = x => 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2);
+const easeOut = x => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
 function drawPops(t){
   for (let i = pops.length - 1; i >= 0; i--) {
-    const p = pops[i], age = t - p.t0; if (age > 1.4) { pops.splice(i, 1); continue; }
-    const s = age < .15 ? 1.6 - age / .15 * .6 : 1, a = age > 1 ? 1 - (age - 1) / .4 : 1, fs = clamp(W / 28, 26, 72) * s;
-    ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `italic 900 ${fs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .06}px`;
-    ctx.shadowColor = hsl(p.hue, 100, 60); ctx.shadowBlur = fs * .6; ctx.fillStyle = '#fff';
-    ctx.fillText(p.text, clamp(p.x, fs * 4, W - fs * 4), clamp(p.y - age * 30, fs, H - fs)); ctx.restore();
+    const p = pops[i], age = Math.max(0, t - p.t0), end = p.out ? Math.min(p.life, p.out - p.t0 + .2) : p.life;
+    if (age > end) { pops.splice(i, 1); continue; }
+    const tin = clamp(age / .35, 0, 1), tout = clamp((end - age) / (p.out ? .2 : .45), 0, 1);
+    const s = .7 + .3 * easeOutBack(tin), a = easeOut(tin * 1.6) * easeOut(tout);
+    const base = clamp(W / 26, 28, 78), fs = base * s, rise = easeOut(age / end) * base * .35;
+    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `600 ${fs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .12}px`;
+    const tw = ctx.measureText(p.text).width;
+    let subW = 0, sfs = base * .34;
+    if (p.sub) { ctx.font = `400 ${sfs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${sfs * .35}px`; subW = ctx.measureText(p.sub).width; }
+    const half = Math.max(tw, subW) / 2 + base * .6, top = (showText && running ? HUD_H() : 0) + base * .9;
+    const x = clamp(p.x, half, W - half), y = clamp(p.y - rise, top, H - base * 2.2);
+    // soft coloured halo behind the words so they read over busy particles
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * .35;
+    const hw = half * 1.3, hh = base * (p.sub ? 1.9 : 1.4); ctx.drawImage(spark(p.hue), x - hw, y - hh * .55 + (p.sub ? base * .3 : 0), hw * 2, hh * 1.1);
+    ctx.globalCompositeOperation = 'source-over';
+    const veil = ctx.createRadialGradient(x, y, 0, x, y, half); veil.addColorStop(0, 'rgba(3,2,12,.45)'); veil.addColorStop(1, 'rgba(3,2,12,0)');
+    ctx.globalAlpha = a; ctx.fillStyle = veil; ctx.save(); ctx.translate(x, y + (p.sub ? base * .3 : 0)); ctx.scale(1, .45); ctx.translate(-x, -y); ctx.fillRect(x - half, y - half, half * 2, half * 2); ctx.restore();
+    ctx.font = `600 ${fs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .12}px`;
+    ctx.shadowColor = hsl(p.hue, 100, 65); ctx.shadowBlur = fs * .5; ctx.fillStyle = '#fff';
+    ctx.fillText(p.text, x + fs * .06, y);
+    if (p.sub) {
+      const sa = easeOut((age - .25) / .4) * a; ctx.globalAlpha = sa; ctx.shadowBlur = sfs * .8;
+      ctx.font = `400 ${sfs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${sfs * .35}px`; ctx.fillStyle = hsl(p.hue, 80, 92);
+      ctx.fillText(p.sub, x + sfs * .17, y + base * .95 + (1 - sa) * base * .2);
+      // thin divider line growing from the centre
+      const lw = easeOut((age - .15) / .5) * Math.min(subW, tw) * .5; ctx.shadowBlur = 0; ctx.globalAlpha = sa * .6; ctx.fillRect(x - lw / 2, y + base * .58, lw, 1.5);
+    }
+    ctx.restore();
   }
   ctx.letterSpacing = '0px';
 }
@@ -1176,7 +1225,7 @@ function bubbleJump(tr, t, hue){
     blasts.push({ type: 'ring', x, y, t0: t, hue: hue + 60, S: tr.S * 2, dur: .8 });
     for (let n = 0; n < 70; n++) { const a = rnd(0, TAU), v = rnd(10, 40); addBit(pick(['star', 'heart', 'spark', 'diamond']), x + Math.cos(a) * r, y + Math.sin(a) * r, rnd(0, 360), tr.S * rnd(1, 1.8), Math.cos(a) * v, Math.sin(a) * v - 10); }
     for (let n = 0; n < 14; n++) addSmoke(x, y, hue + rnd(-40, 40), tr.S, rnd(-8, 8), rnd(-8, 8), 1.6);
-    pop('CONGRATS! BUBBLE BURST!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue); pop(GREATER.burst, tr.head.x, tr.head.y + tr.head.u * 1.6, hue);
+    pop('BUBBLE BURST!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue, GREATER.burst);
     sfx('burst'); say(pick(['Congrats! You burst the bubble!', 'Yay! Bubble burst!', 'Woohoo! You did it!']), 3);
     flashA = Math.max(flashA, .35); shake = Math.max(shake, 14); tr.bub = 0; tr.bubT = -9;
   }
@@ -1373,7 +1422,7 @@ function drawGallery(t){
 const hudHits = {};
 let hudPage = 0, hudPageT = 0;
 const hudHit = id => hudHits[id] = performance.now() / 1000;
-const HUD_H = () => clamp(H * .14, 84, 160);
+const HUD_H = () => clamp(H * .16, 96, 190);
 function drawPicto(id, x, y, s){
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineWidth = 1.7 / s; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath();
   const head = (hx, hy) => { ctx.moveTo(hx + .07, hy); ctx.arc(hx, hy, .07, 0, TAU); };
@@ -1420,6 +1469,7 @@ function drawPicto(id, x, y, s){
   }
   ctx.stroke(); ctx.restore();
 }
+let hudDim = 1;
 function drawHUD(t){
   if (!showText || !running) return;
   let want = Math.floor(t / 9) % GROUPS.length;
@@ -1430,8 +1480,16 @@ function drawHUD(t){
   if (want !== hudPage) { hudPage = want; hudPageT = t; }
   const group = GROUPS[hudPage], moves = group.ids.map(id => MOVES.find(m => m.id === id)), fadeIn = clamp((t - hudPageT) / .5, 0, 1);
   const n = moves.length, hh = HUD_H(), cw = clamp(W * (FULL ? .09 : .13), 110, 260), x0 = W / 2 - cw * n / 2, ps = hh * .5, py = hh * .1 + ps * .5;
-  const dim = (tracks.length ? 1 : .55) * fadeIn, hue = pal(0, t);
-  { const fs = clamp(cw * .075, 9, 13); ctx.globalAlpha = .5 * dim; ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  const under = tracks.some(tr => tr.head && tr.head.y - tr.head.u * 2.6 < hh); // someone's name is right under the bar → step back
+  hudDim += ((under ? .55 : 1) - hudDim) * .06;
+  const dim = (tracks.length ? 1 : .6) * easeOut(fadeIn) * hudDim, hue = pal(0, t);
+  // soft dark veil behind the bar so it stays readable over bright clouds
+  { const g = ctx.createLinearGradient(0, 0, 0, hh * 1.35); g.addColorStop(0, 'rgba(3,2,12,.62)'); g.addColorStop(.6, 'rgba(3,2,12,.3)'); g.addColorStop(1, 'rgba(3,2,12,0)');
+    ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(0, 0, W, hh * 1.35); }
+  ctx.save(); ctx.translate(0, (1 - easeOut(fadeIn)) * -hh * .25);
+  // thin hairline under the moves, drawn from the centre
+  { const lw = cw * n * easeOut(fadeIn); ctx.globalAlpha = .18 * dim; ctx.fillStyle = '#fff'; ctx.fillRect(W / 2 - lw / 2, hh * 1.02, lw, 1); }
+  { const fs = clamp(cw * .09, 11, 17); ctx.globalAlpha = .5 * dim; ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     ctx.font = `600 ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .35}px`; ctx.fillText(group.title, x0 - fs, py);
     if (group.sub) { ctx.globalAlpha = .4 * dim; ctx.font = `400 ${fs * .85}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .25}px`; ctx.fillText(group.sub, x0 - fs, py + fs * 1.7); } }
   moves.forEach((m, i) => {
@@ -1441,14 +1499,14 @@ function drawHUD(t){
     ctx.globalAlpha = (.45 + lit * .55) * dim; ctx.strokeStyle = lit > .05 ? hsl(hue, 90, 88) : '#fff';
     drawPicto(m.id, cx, py, ps * (1 + glow * .15));
     if (prog > .02) { ctx.globalAlpha = 1; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, py, ps * .62, -Math.PI / 2, -Math.PI / 2 + TAU * prog); ctx.stroke(); }
-    const fs = clamp(cw * .085, 9, 15);
+    const fs = clamp(cw * .1, 12, 20);
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
     ctx.globalAlpha = (.6 + lit * .4) * dim; ctx.font = `${lit > .05 ? 600 : 400} ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .18}px`;
     ctx.fillText(m.name, cx + fs * .09, py + ps * .62 + fs * 1.1);
-    ctx.globalAlpha = .4 * dim; ctx.font = `300 ${fs * .72}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .08}px`;
-    ctx.fillText(m.how, cx, py + ps * .62 + fs * 2.3);
+    ctx.globalAlpha = .55 * dim; ctx.font = `300 ${fs * .7}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .08}px`;
+    ctx.fillText(m.how, cx, py + ps * .62 + fs * 2.25);
   });
-  ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
+  ctx.restore(); ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
 }
 
 // =====================================================================================
@@ -1490,7 +1548,7 @@ function teamMoves(t, k, dt){
     if (d.circle > HOLD && !d.on) {
       d.on = true; d.circleT = t; hudHit('circle'); sfx('circle'); flashA = Math.max(flashA, .3); shake = Math.max(shake, 10);
       for (let n = 0; n < 60; n++) { const a = rnd(0, TAU); addBit(pick(['star', 'heart', 'spark']), d.cx + Math.cos(a) * d.r, d.cy + Math.sin(a) * d.r, rnd(0, 360), sw / 90, Math.cos(a) * 20, Math.sin(a) * 20); }
-      pop('NICE TEAMWORK!', d.cx, Math.max(HUD_H() + 40, d.cy - d.r * .2), hue); pop(GREATER.team, d.cx, Math.max(HUD_H() + 40, d.cy - d.r * .2), hue);
+      pop('BIG CIRCLE!', d.cx, Math.max(HUD_H() + 40, d.cy - d.r * .2), hue, GREATER.team);
       say(pick(['Together, we achieve greater!', 'Woah! Best team ever!', 'Team power!']), 3);
     }
     if (d.on) d.circle = Math.min(d.circle, HOLD + .6);
@@ -1509,7 +1567,7 @@ function teamMoves(t, k, dt){
         d.thDone = true; hudHit('teamheart'); sfx('heart'); flashA = Math.max(flashA, .25); shake = Math.max(shake, 8);
         blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S: sw / 100, size: s, dur: 2.6 }); lovePulse(cx, cy);
         for (let n = 0; n < 60; n++) { const a = rnd(0, TAU); addBit('heart', cx + Math.cos(a) * s * .7, cy + Math.sin(a) * s * .7, 330 + rnd(-25, 25), sw / 80, Math.cos(a) * 25, Math.sin(a) * 25 - 10); }
-        pop('TEAM HEART!', cx, Math.max(HUD_H() + 40, cy - s * .2), 340); pop(GREATER.team, cx, Math.max(HUD_H() + 40, cy - s * .2), 340);
+        pop('TEAM HEART!', cx, Math.max(HUD_H() + 40, cy - s * .2), 340, GREATER.team);
         say(pick(['Aww, team love!', 'So much love!', 'Together, we achieve greater!']), 3);
       }
     }
@@ -1533,7 +1591,7 @@ function teamMoves(t, k, dt){
         for (let n = 0; n < 10; n++) addSmoke(one.x, one.y, hue, sw / 90, rnd(-5, 5), rnd(-5, 2), 1.4);
         blasts.push({ type: 'ring', x: one.x, y: one.y, t0: t, hue, S: sw / 50, dur: .9 });
         const px = barX, py = Math.max(HUD_H() + 40, barY + sw * .2);
-        pop('NICE TEAMWORK!', px, py, hue); pop(pick([GREATER.team, GREATER.team, 'GREAT COLLABORATION!', 'TEAM ACHIEVEMENT!']), px, py, hue);
+        pop('NICE TEAMWORK!', px, py, hue, pick([GREATER.team, GREATER.team, 'GREAT COLLABORATION', 'TEAM ACHIEVEMENT']));
       }
     } else { d.shake = Math.max(0, d.shake - dt * 1.5); if (!d.shake) d.held = false; }
   }
@@ -1666,7 +1724,7 @@ function renderHostCrisp(t){
 //  UI
 // =====================================================================================
 let showLabels = true, showText = true, showFps = false, fps = 60, lastSeen = 0, demoIdle = false;
-let nearMsgT = -9;
+let nearMsgT = -9, introA = 0;
 function drawUI(t){
   if (!showText) return;
   const f = clamp(W / 100, 10, 16);
@@ -1676,9 +1734,14 @@ function drawUI(t){
   if (FULL && (REC.best || REC.streak)) { ctx.globalAlpha = .45; ctx.textAlign = 'right';
     ctx.fillText(`TODAY  ·  FASTEST DASH ${REC.best || '–'}s  ·  MOST JUMPS ${REC.streak}`, W - f * 2, H - f * .9); ctx.textAlign = 'left'; }
   if (tracks.length && game.state === 'idle') {
-    const tip = TIPS[Math.floor(t / 6) % TIPS.length], ph = (t / 6) % 1;
-    ctx.globalAlpha = Math.min(1, Math.sin(ph * Math.PI) * 2) * .6; ctx.textAlign = 'center';
-    ctx.fillText(tip, W / 2 + f * .25, H - f * 2.5);
+    const tip = TIPS[Math.floor(t / 6) % TIPS.length], ph = (t / 6) % 1, a = easeOut(Math.min(1, Math.sin(ph * Math.PI) * 2.5));
+    const tf = f * 1.3; ctx.font = `400 ${tf}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${tf * .35}px`;
+    const tw = ctx.measureText(tip).width, pw = tw + tf * 3.2, ph2 = tf * 2.6, px = W / 2 - pw / 2, py = H - f * 2.2 - ph2 + (1 - a) * tf * .6;
+    ctx.globalAlpha = a * .55; ctx.fillStyle = 'rgba(10,8,28,.85)'; ctx.beginPath(); ctx.roundRect(px, py, pw, ph2, ph2 / 2); ctx.fill();
+    ctx.globalAlpha = a * .35; ctx.strokeStyle = hsl(pal(0, t), 70, 80); ctx.lineWidth = 1; ctx.stroke();
+    ctx.globalAlpha = a * .9; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(tip, W / 2 + tf * .17, py + ph2 / 2 + 1); ctx.textBaseline = 'alphabetic';
+    ctx.font = `300 ${f}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${f * .5}px`;
   }
   if (t - nearMsgT < 2.5) { ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.fillStyle = '#ff7';
     ctx.fillText(`CROWD FILTER ${Math.round(NEAR * 100)}  ·  ${NEAR >= .14 ? 'ONLY PEOPLE VERY CLOSE' : NEAR >= .08 ? 'NEARBY PEOPLE' : 'EVERYONE'}  ·  [ ]`, W / 2, H * .5); ctx.fillStyle = '#fff'; }
@@ -1730,11 +1793,12 @@ function frame(now){
 
   // main layer: upscale clouds, then crisp light on top
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.setTransform(1, 0, 0, 1, rnd(-shake, shake), rnd(-shake, shake)); shake *= Math.pow(.88, k); if (shake < .3) shake = 0;
+  { const sk = Math.min(shake, 14) * .55; ctx.setTransform(1, 0, 0, 1, rnd(-sk, sk), rnd(-sk, sk)); } shake *= Math.pow(.88, k); if (shake < .3) shake = 0;
   ctx.drawImage(bgCv, 0, 0, bgCv.width, bgCv.height, 0, 0, W, H);
   ctx.globalCompositeOperation = 'lighter';
   ctx.drawImage(cloudCv, 0, 0, cloudCv.width, cloudCv.height, 0, 0, W, H);
   ctx.globalCompositeOperation = 'source-over';
+  spreadLabels(k);
   for (const tr of tracks) renderCrispPerson(tr, t, k);
   if (FULL) collabs(t, k); else teamMoves(t, k, dt);
   drawBits(k, t);
@@ -1747,7 +1811,12 @@ function frame(now){
   gameStep(t, k, dt);
   drawGame(t);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (flashA > 0) { ctx.globalAlpha = flashA; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; flashA = Math.max(0, flashA - .04 * k); }
+  if (flashA > 0) { // a soft tinted bloom from the centre instead of a hard white frame
+    const g = ctx.createRadialGradient(W / 2, H * .5, 0, W / 2, H * .5, Math.max(W, H) * .75), c = hsl(pal(0, t), 70, 88);
+    g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(.42, flashA * .8); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; flashA = Math.max(0, flashA - .03 * k); }
+  if (introA > 0) { ctx.globalAlpha = introA; ctx.fillStyle = '#03020a'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; introA = Math.max(0, introA - .02 * k); }
   drawPops(t);
   if (game.state === 'idle') drawHUD(t); else drawGameHUD(t);
   drawJumpNums(t);
@@ -1820,7 +1889,7 @@ async function startCamera(id){
   cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
 }
 const fullscreen = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); };
-const launch = () => { audioInit(); $('#start').style.display = 'none'; document.body.classList.add('running'); running = true; lastSeen = performance.now() / 1000 - 2; };
+const launch = () => { audioInit(); $('#start').classList.add('hide'); introA = 1; document.body.classList.add('running'); running = true; lastSeen = performance.now() / 1000 - 2; };
 async function startLive(){
   try { status('Asking for camera…'); await startCamera(); if (!landmarker) await loadModel(); demo = false; demoIdle = false; status(''); launch(); return true; }
   catch (e) { console.error(e); status('Could not start: ' + (e.message || e)); return false; }
@@ -1875,7 +1944,7 @@ $('#demoBtn').onclick = () => { fullscreen(); demo = true; launch(); };
 addEventListener('keydown', async e => {
   const key = e.key.toLowerCase();
   if (key === 'q' && e.ctrlKey && KIOSK) { fetch('/quit').catch(() => {}); return; }   // Ctrl+Q: close the kiosk for good
-  if (key === 'escape') { running = false; document.body.classList.remove('running'); $('#start').style.display = 'flex'; return; }
+  if (key === 'escape') { running = false; document.body.classList.remove('running'); $('#start').classList.remove('hide'); return; }
   if (!running) return;
   const t = performance.now() / 1000;
   if (key === 'f') document.fullscreenElement ? document.exitFullscreen() : fullscreen();

@@ -103,6 +103,13 @@ power move, reveal and high-five. Press **M** to mute. Plug the laptop's audio i
 
 Runs fully offline on this computer. The camera, the AI body tracking (on the laptop's graphics chip), the visuals and the sound are all processed locally, and nothing is sent anywhere. The tracking library and AI models are in `lib/` and `models/`.
 
+## Screen design (what's on the TV)
+- **Top bar**: the moves people can do, large enough to read from a few metres away, over a soft dark veil. It fades back a little when someone's name is right under it.
+- **Announcements**: one card at a time per area of the screen (e.g. **BUBBLE BURST!** with *That's a greater you!* underneath). A new card gently replaces the old one instead of piling on top.
+- **Names**: when people stand close together, their superpower names slide apart so they never overlap.
+- **Tips**: a rotating pill at the bottom says what to try next.
+- **Flashes and shakes**: soft and tinted (no hard white flashes), so they're comfortable to watch all day.
+
 ## Start
 - **Windows:** double-click `START (Windows).bat` and keep the black window open.
 - **Mac:** double-click `START (Mac).command`. The first time, right-click it and choose Open.
