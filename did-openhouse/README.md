@@ -36,9 +36,13 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 **Simple mode (default, best for a crowd):** just three super moves, each with a cute voice that says it out loud.
 - **Energy Blast:** hold both hands together in front of you (a glowing ball charges, and the voice says "Charging up…"),
   then push and a beam fires: "Kaboom!"
-- **Big Heart:** curve both arms over your head with your hands touching: a giant glowing heart and "Aww, love!"
+- **Big Heart:** curve both arms over your head with your hands touching and your elbows out to the sides (arms straight up doesn't count): a giant glowing heart and "Aww, love!"
 - **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
   bursts with confetti, "CONGRATS! BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
+- **Team moves (two people)**, shown on the top bar when two or more people are playing:
+  - **Handshake:** shake a friend's hand and hold it. A glowing knot appears, an arc of light joins your heads, and you hear "Nice to meet you!"
+  - **High Five:** hands meet up high. You get a burst, "HIGH FIVE!" and "Up top!"
+  - **Big Circle:** two people join BOTH hands, for example one pair overhead and one pair low. A spinning rainbow circle forms around you both, with "Best team ever!"
 - New people also hear "You're a future UI Designer!", and the host calls out "Hey you! Come play with me!"
 
 The voice uses the laptop's built-in offline speech, so no internet is needed. Press **V** to turn the voice off.
