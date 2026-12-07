@@ -69,12 +69,12 @@ const MOVES = [
   { id: 'power',  name: 'POWER UP',     how: 'ARMS OUT WIDE' },
   { id: 'shock',  name: 'SHOCKWAVE',    how: 'FAST PUNCH' },
   { id: 'jump',   name: 'AIR TIME',     how: 'JUMP' },
-  { id: 'heart',  name: 'BIG HEART',    how: 'ARMS MAKE A HEART OVERHEAD' },
+  { id: 'heart',  name: 'BIG HEART',    how: 'ARMS HEART OVERHEAD' },
   { id: 'switch', name: 'TRANSFORM',    how: 'BOTH HANDS UP' },
-  { id: 'draw',   name: 'AIR DRAW',     how: 'ONE HAND UP, ONE DOWN' },
-  { id: 'splash', name: 'PAINT SPLASH', how: 'OPEN ARMS, THEN CLAP' },
-  { id: 'frame',  name: 'FRAME IT',     how: 'FRAME A SHOT WITH YOUR HANDS' },
-  { id: 'collab', name: 'COLLAB',       how: 'HIGH-FIVE A FRIEND' },
+  { id: 'draw',   name: 'AIR DRAW',     how: 'ONE HAND UP' },
+  { id: 'splash', name: 'PAINT SPLASH', how: 'OPEN ARMS → CLAP' },
+  { id: 'frame',  name: 'FRAME IT',     how: 'FRAME WITH HANDS' },
+  { id: 'collab', name: 'COLLAB',       how: 'HIGH-FIVE' },
 ];
 // the moves bar alternates between these two groups
 const GROUPS = [
@@ -542,7 +542,7 @@ function label(h, main, small, alpha, glow, big){
 const blasts = [], pops = [];
 let shake = 0, flashA = 0;
 const STATS = { energy: 0, fs: 0, fy: 0, charge: 0, aura: 0 };
-function pop(text, x, y, hue){ pops.push({ text, x, y, hue, t0: performance.now() / 1000 }); }
+function pop(text, x, y, hue){ const t0 = performance.now() / 1000, n = pops.filter(p => t0 - p.t0 < 1).length; pops.push({ text, x, y: y + n * clamp(W / 28, 26, 72) * 1.15, hue, t0 }); }
 function gestures(tr, t, k, dt){
   const P = tr.pts, hue = personHue(tr, t), S = tr.S, sw = Math.max(40, dist(P[11], P[12]));
   const ok = i => P[i].v > .5;
