@@ -3,18 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Diploma in Design — Open House Mirror</title>
+<title>Diploma in Design — Discover Your Design Superpower</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#eee}
+  html,body{margin:0;height:100%;background:#03020a;overflow:hidden;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#eee}
   body.running{cursor:none}
   video{display:none}
   canvas{position:fixed;inset:0;width:100%;height:100%}
-  #start{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#000;text-align:center}
+  #start{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;
+    background:radial-gradient(circle at 50% 45%,#1b1440,#03020a 70%)}
   #start h1{margin:0;font-weight:200;font-size:clamp(26px,4.5vw,56px);letter-spacing:.35em;text-indent:.35em}
   #start p{margin:0;font-weight:300;font-size:13px;letter-spacing:.5em;text-indent:.5em;opacity:.55}
   #start .row{display:flex;gap:12px;margin-top:22px}
-  button{font:inherit;font-size:14px;letter-spacing:.3em;padding:12px 28px;border-radius:30px;cursor:pointer;color:#fff;background:none;border:1px solid rgba(255,255,255,.35)}
-  button:hover{border-color:#fff}
+  button{font:inherit;font-size:14px;letter-spacing:.3em;padding:12px 28px;border-radius:30px;cursor:pointer;color:#fff;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.35)}
+  button:hover{border-color:#fff;background:rgba(255,255,255,.12)}
   #status{min-height:1.4em;font-size:13px;opacity:.7}
   #keys{position:absolute;bottom:20px;font-size:11px;opacity:.35;letter-spacing:.15em}
 </style>
@@ -25,71 +26,281 @@
 <div id="start">
   <p id="subT">OPEN HOUSE</p>
   <h1 id="mainT">DIPLOMA IN DESIGN</h1>
+  <p>DISCOVER YOUR DESIGN SUPERPOWER</p>
   <div class="row"><button id="go">START</button><button id="demoBtn">DEMO</button></div>
   <div id="status"></div>
-  <div id="keys">F fullscreen · N transform now · L labels · C next camera · D demo · P fps · Esc menu</div>
+  <div id="keys">F fullscreen · N new superpower for everyone · L labels · H hide text · C next camera · D demo people · P fps · Esc menu</div>
 </div>
 <script type="module">
-// ---- settings: URL options like index.html?people=3&switch=8 ----
-const Q = new URLSearchParams(location.search);
-const TITLE = (Q.get('title') || 'DIPLOMA IN DESIGN').toUpperCase();
-const SUB = (Q.get('sub') || 'OPEN HOUSE').toUpperCase();
-const MAX_PEOPLE = +Q.get('people') || 3;
-const SWITCH_SEC = +Q.get('switch') || 10;
-const DOTS = +Q.get('dots') || 260;          // light dots per person
-const DETECT_MS = 45;                         // run tracking ~20x per second, draw at full frame rate
-const LIB = './lib', MODEL = './models/pose_landmarker_lite.task';
+// =====================================================================================
+//  SETTINGS — URL options, e.g. index.html?model=full&cloud=3&switch=12
+// =====================================================================================
+const URLP = new URLSearchParams(location.search);
+const TITLE = (URLP.get('title') || 'DIPLOMA IN DESIGN').toUpperCase();
+const SUB = (URLP.get('sub') || 'OPEN HOUSE').toUpperCase();
+const MAX_PEOPLE = +URLP.get('people') || 4;
+const SWITCH_SEC = +URLP.get('switch') || 12;     // seconds before a new superpower
+const CLOUD_Q = +URLP.get('cloud') || 4;          // cloud layer resolution divisor: 3 = finer (powerful PC), 5 = faster
+const PUFFS = +URLP.get('puffs') || 170;          // cloud puffs per person
+const MODEL = URLP.get('model') === 'full' ? './models/pose_landmarker_full.task' : './models/pose_landmarker_lite.task';
+const LIB = './lib';
+const DETECT_MS = 40;
+
+// Design superpowers. Rename freely to match your course's specialisations.
+const PERSONAS = [
+  { name: 'ILLUSTRATOR',      icon: 'pencil',  trail: 'sketch',  hue: 25 },
+  { name: 'COLOUR ALCHEMIST', icon: 'palette', trail: 'rainbow', hue: 300 },
+  { name: 'TYPOGRAPHER',      icon: 'letters', trail: 'letters', hue: 45 },
+  { name: 'PRODUCT DESIGNER', icon: 'cube',    trail: 'wire',    hue: 190 },
+  { name: 'UX DESIGNER',      icon: 'phone',   trail: 'cards',   hue: 160 },
+  { name: 'GAME DESIGNER',    icon: 'headset', trail: 'pixels',  hue: 265 },
+  { name: 'MOTION DESIGNER',  icon: 'curve',   trail: 'streak',  hue: 330 },
+  { name: 'SPACE DESIGNER',   icon: 'room',    trail: 'tiles',   hue: 210 },
+];
+// What the cloud host says while nobody is in front of the screen
+const INVITES = [
+  ['HEY, YOU THERE!', ''],
+  ['YES — YOU.', 'COME CLOSER'],
+  ['EVER WONDERED WHAT KIND', 'OF DESIGNER YOU COULD BE?'],
+  ['STEP INTO THE LIGHT', 'TO DISCOVER YOUR DESIGN SUPERPOWER'],
+  ['BRING YOUR FRIENDS', 'DESIGN IS BETTER TOGETHER'],
+  [TITLE, 'YOUR FUTURE STARTS HERE'],
+];
+// Rotating tips while people are playing
+const TIPS = ['RAISE BOTH HANDS TO SWITCH YOUR SUPERPOWER', 'MOVE YOUR HANDS TO CREATE', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
+
 document.getElementById('mainT').textContent = TITLE;
 document.getElementById('subT').textContent = SUB;
 
+// =====================================================================================
+//  CANVASES — clouds are drawn on a small canvas and scaled up (cheap, natural blur)
+// =====================================================================================
 const $ = s => document.querySelector(s);
 const video = $('#video'), cv = $('#cv'), ctx = cv.getContext('2d', { alpha: false });
+const cloudCv = document.createElement('canvas'), cctx = cloudCv.getContext('2d');
+const bgCv = document.createElement('canvas'), bctx = bgCv.getContext('2d', { alpha: false });
 let W, H;
-function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
+function resize(){
+  W = cv.width = innerWidth; H = cv.height = innerHeight;
+  cloudCv.width = Math.ceil(W / CLOUD_Q); cloudCv.height = Math.ceil(H / CLOUD_Q);
+  cctx.setTransform(1 / CLOUD_Q, 0, 0, 1 / CLOUD_Q, 0, 0); // draw clouds in screen coordinates
+  bgCv.width = Math.ceil(W / 8); bgCv.height = Math.ceil(H / 8); bctx.setTransform(1 / 8, 0, 0, 1 / 8, 0, 0);
+}
 addEventListener('resize', resize); resize();
 
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const hsl = (h, s, l, a = 1) => `hsla(${((h % 360) + 360) % 360 | 0},${s}%,${l}%,${a})`;
+const H360 = h => ((h % 360) + 360) % 360;
+const hsl = (h, s, l, a = 1) => `hsla(${H360(h) | 0},${s}%,${l}%,${a})`;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const pick = a => a[Math.random() * a.length | 0];
+const smooth = x => x * x * (3 - 2 * x);
+const lerpHue = (a, b, f) => a + ((((b - a) % 360) + 540) % 360 - 180) * f;
 
-// ---- identities: one thin line-drawn head-piece each ----
-const PERSONAS = [
-  { name: 'THE GAMER', acc: 'headset', hue: 190 }, { name: 'ROYALTY', acc: 'crown', hue: 45 },
-  { name: 'THE WIZARD', acc: 'wizard', hue: 270 }, { name: 'THE ANGEL', acc: 'halo', hue: 200 },
-  { name: 'THE HACKER', acc: 'visor', hue: 135 },  { name: 'INFERNO', acc: 'horns', hue: 10 },
-  { name: 'NEKO', acc: 'cat', hue: 320 },          { name: 'STARGAZER', acc: 'helmet', hue: 225 },
-  { name: 'THE FAIRY', acc: 'antennae', hue: 100 },
-];
-function drawAcc(acc, t){ // head units: ears at x=±0.5, up is -y
-  ctx.beginPath();
-  switch (acc) {
-    case 'headset': ctx.arc(0, -.1, .66, Math.PI * 1.03, Math.PI * 1.97);
-      for (const s of [-1, 1]) ctx.roundRect(s * .66 - .13, -.18, .26, .44, .11);
-      ctx.moveTo(-.66, .22); ctx.quadraticCurveTo(-.56, .55, -.2, .53); break;
-    case 'crown': { const p = [[-.48, -.7], [-.55, -1.12], [-.27, -.9], [0, -1.25], [.27, -.9], [.55, -1.12], [.48, -.7]];
-      ctx.moveTo(...p[0]); p.slice(1).forEach(q => ctx.lineTo(...q)); ctx.closePath(); break; }
-    case 'wizard': { const w = Math.sin(t * 1.5) * .08;
-      ctx.ellipse(0, -.7, .8, .12, 0, 0, TAU); ctx.moveTo(-.45, -.72); ctx.quadraticCurveTo(-.12, -1.25, .35 + w, -1.8); ctx.quadraticCurveTo(.15, -1.2, .45, -.72); break; }
-    case 'halo': ctx.ellipse(0, -1.08 + Math.sin(t * 2) * .03, .48, .12, 0, 0, TAU); break;
-    case 'visor': ctx.roundRect(-.62, -.22, 1.24, .26, .12); ctx.moveTo(-.5, -.09); ctx.lineTo(-.5 + (Math.sin(t * 2) * .5 + .5), -.09); break;
-    case 'horns': for (const s of [-1, 1]) { ctx.moveTo(s * .3, -.66); ctx.quadraticCurveTo(s * .82, -.85, s * .62, -1.38); ctx.quadraticCurveTo(s * .52, -.98, s * .1, -.78); } break;
-    case 'cat': for (const s of [-1, 1]) { ctx.moveTo(s * .62, -.58); ctx.lineTo(s * .55, -1.18); ctx.lineTo(s * .12, -.86);
-      for (const i of [-1, 0, 1]) { ctx.moveTo(s * .2, .3 + i * .04); ctx.lineTo(s * .64, .22 + i * .1); } } break;
-    case 'helmet': ctx.arc(0, -.05, 1, 0, TAU); ctx.moveTo(-.6, -.6); ctx.arc(0, -.05, .85, Math.PI * 1.15, Math.PI * 1.4); break;
-    case 'antennae': for (const s of [-1, 1]) { const b = Math.sin(t * 2.5 + s) * .06; ctx.moveTo(s * .15, -.8); ctx.quadraticCurveTo(s * .2, -1.3, s * .5 + b, -1.45);
-      ctx.moveTo(s * .5 + b + .05, -1.45); ctx.arc(s * .5 + b, -1.45, .05, 0, TAU); } break;
+// soft cloud puff (no hard core) and sparkle (bright core), cached per 10° of hue
+const PUFF = {}, SPARK = {};
+function makeSprite(cache, h, stops){
+  const b = Math.round(H360(h) / 10) % 36; if (cache[b]) return cache[b];
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [o, col] of stops(b * 10)) gr.addColorStop(o, col);
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return cache[b] = c;
+}
+const puff = h => makeSprite(PUFF, h, hh => [[0, `hsla(${hh},75%,78%,1)`], [.35, `hsla(${hh},70%,68%,.55)`], [.7, `hsla(${hh},65%,60%,.15)`], [1, `hsla(${hh},60%,55%,0)`]]);
+const spark = h => makeSprite(SPARK, h, hh => [[0, 'rgba(255,255,255,1)'], [.2, `hsla(${hh},100%,85%,.8)`], [.5, `hsla(${hh},100%,70%,.2)`], [1, `hsla(${hh},100%,60%,0)`]]);
+
+// =====================================================================================
+//  LIGHT — palettes that slowly cross-fade (dawn → aurora → sunset → ocean → dusk)
+// =====================================================================================
+const PALETTES = [[280, 320, 200], [165, 200, 265], [20, 335, 285], [190, 225, 150], [45, 10, 300]];
+function pal(i, t){
+  const T = t / 24, a = Math.floor(T) % PALETTES.length, b = (a + 1) % PALETTES.length;
+  return lerpHue(PALETTES[a][i], PALETTES[b][i], smooth(clamp((T % 1 - .6) / .4, 0, 1)));
+}
+const nebula = Array.from({ length: 34 }, (_, i) => ({ bx: rnd(-.1, 1.1), by: rnd(-.1, 1.1), r: rnd(.18, .42), c: i % 3, ph: rnd(0, TAU), sp: rnd(.02, .06) }));
+function drawNebula(t, glow){
+  bctx.globalCompositeOperation = 'source-over'; bctx.globalAlpha = 1; bctx.fillStyle = '#03020a'; bctx.fillRect(0, 0, W, H);
+  bctx.globalCompositeOperation = 'lighter';
+  for (const n of nebula) {
+    const x = (n.bx + Math.sin(t * n.sp + n.ph) * .12) * W, y = (n.by + Math.cos(t * n.sp * .8 + n.ph) * .08) * H, r = n.r * H;
+    bctx.globalAlpha = .1 * glow; bctx.drawImage(puff(pal(n.c, t)), x - r, y - r, r * 2, r * 2);
   }
-  ctx.stroke();
+  bctx.globalAlpha = 1;
 }
 
-// ---- body: dots sit on the bones and shimmer ----
+// =====================================================================================
+//  CLOUD BODIES — puffs that float toward the skeleton, leaving smoky trails
+// =====================================================================================
 const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[11,24],[12,23]];
-const sparks = []; // hand trails + scattered dots
-function newDot(){ const z = Math.random();
-  return { x: rnd(0, W), y: rnd(0, H), vx: 0, vy: 0, head: z < .22, bi: Math.random() * BONES.length | 0, r: Math.random(),
-    off: Math.random() + Math.random() - 1, ang: rnd(0, TAU), ph: rnd(0, TAU) }; }
+function makeBody(n, headShare = .2){
+  return Array.from({ length: n }, () => ({ x: W / 2 + rnd(-W * .3, W * .3), y: rnd(H * .2, H * 1.1), vx: 0, vy: 0, head: Math.random() < headShare,
+    bi: Math.random() * BONES.length | 0, r: Math.random(), off: Math.random() + Math.random() - 1, ang: rnd(0, TAU), rad: Math.sqrt(Math.random()),
+    ph: rnd(0, TAU), size: rnd(.6, 1.5), ho: rnd(-35, 35) }));
+}
+function stepBody(body, P, head, S, hue, alpha, k, t, stiff = .05, hueSpread = 1){
+  cctx.globalCompositeOperation = 'lighter';
+  for (const d of body) {
+    let tx, ty;
+    if (d.head) { const a = d.ang + t * .25; tx = head.x + Math.cos(a) * head.u * .45 * d.rad; ty = head.y + Math.sin(a) * head.u * .6 * d.rad; }
+    else {
+      const [ai, bi] = BONES[d.bi], A = P[ai], B = P[bi];
+      if (A.v < .4 || B.v < .4) { tx = d.x; ty = d.y - .5; }
+      else { const dx = B.x - A.x, dy = B.y - A.y, l = Math.hypot(dx, dy) || 1, sp = (d.bi >= 12 ? 20 : 9) * S;
+        tx = A.x + dx * d.r - dy / l * d.off * sp; ty = A.y + dy * d.r + dx / l * d.off * sp; }
+    }
+    tx += Math.sin(t * .9 + d.ph) * 7 * S; ty += Math.cos(t * .7 + d.ph) * 7 * S;
+    d.vx = d.vx * .9 + (tx - d.x) * stiff * k; d.vy = d.vy * .9 + (ty - d.y) * stiff * k;
+    d.x += d.vx * k; d.y += d.vy * k;
+    const r = d.size * 17 * S;
+    cctx.globalAlpha = .075 * alpha; cctx.drawImage(puff(hue + d.ho * hueSpread), d.x - r, d.y - r, r * 2, r * 2);
+  }
+  cctx.globalAlpha = 1;
+}
+function scatter(body, power){ for (const d of body) { const a = rnd(0, TAU), s = rnd(power * .3, power); d.vx += Math.cos(a) * s; d.vy += Math.sin(a) * s; } }
 
-// ---- tracking people ----
+// free smoke puffs (hand trails, bursts) on the cloud layer
+const smoke = [];
+function addSmoke(x, y, hue, S, vx = 0, vy = 0, size = 1){
+  if (smoke.length > 700) smoke.shift();
+  smoke.push({ x, y, vx: vx * .2 + rnd(-.4, .4), vy: vy * .2 + rnd(-.9, -.1), r: rnd(10, 22) * S * size, life: 1, decay: rnd(.008, .016), hue });
+}
+function stepSmoke(k){
+  cctx.globalCompositeOperation = 'lighter';
+  for (let i = smoke.length - 1; i >= 0; i--) {
+    const s = smoke[i]; s.life -= s.decay * k;
+    if (s.life <= 0) { smoke.splice(i, 1); continue; }
+    s.x += s.vx * k; s.y += s.vy * k; s.vx *= .98; s.vy = s.vy * .98 - .01 * k; s.r *= 1 + .006 * k;
+    cctx.globalAlpha = s.life * .09; cctx.drawImage(puff(s.hue), s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
+  }
+  cctx.globalAlpha = 1;
+}
+
+// crisp light bits on the main layer (sparkles, letters, pixels, wireframes …)
+const bits = [];
+const LETTERS = 'AaBgR&?Qéfk@';
+function addBit(kind, x, y, hue, S, vx = 0, vy = 0){
+  if (bits.length > 900) bits.shift();
+  const a = rnd(0, TAU), sp = rnd(.3, 2);
+  bits.push({ kind, x, y, vx: vx * .2 + Math.cos(a) * sp, vy: vy * .2 + Math.sin(a) * sp - .3, life: 1, decay: rnd(.008, .018), hue: hue + rnd(-20, 20),
+    size: rnd(4, 10) * S, rot: rnd(0, TAU), vr: rnd(-.05, .05), ch: pick(LETTERS) });
+}
+function drawBits(k, t){
+  for (let i = bits.length - 1; i >= 0; i--) {
+    const b = bits[i]; b.life -= b.decay * k;
+    if (b.life <= 0) { bits[i] = bits[bits.length - 1]; bits.pop(); continue; }
+    b.x += b.vx * k; b.y += b.vy * k; b.vx *= .97; b.vy = b.vy * .97 - .01 * k; b.rot += b.vr * k;
+    const a = Math.min(1, b.life * 1.5), s = b.size;
+    ctx.globalAlpha = a; ctx.strokeStyle = ctx.fillStyle = hsl(b.hue, 85, 80); ctx.lineWidth = 1.3;
+    switch (b.kind) {
+      case 'spark': ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(spark(b.hue), b.x - s, b.y - s, s * 2, s * 2); ctx.globalCompositeOperation = 'source-over'; break;
+      case 'pixel': ctx.fillStyle = hsl(b.hue + (b.ch.charCodeAt(0) % 3) * 120, 85, 70); ctx.fillRect(b.x - s / 2, b.y - s / 2, s, s); break;
+      case 'letter': ctx.font = `italic 600 ${s * 2.4 | 0}px Georgia,serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.ch, b.x, b.y); break;
+      case 'wire': ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot); ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * .87, s * .5); ctx.lineTo(-s * .87, s * .5); ctx.closePath(); ctx.stroke(); ctx.restore(); break;
+      case 'card': ctx.beginPath(); ctx.roundRect(b.x - s, b.y - s * .7, s * 2, s * 1.4, s * .3); ctx.stroke(); ctx.beginPath(); ctx.moveTo(b.x - s * .6, b.y); ctx.lineTo(b.x + s * .3, b.y); ctx.stroke(); break;
+      case 'diamond': ctx.beginPath(); ctx.moveTo(b.x, b.y - s * .7); ctx.lineTo(b.x + s * .7, b.y); ctx.lineTo(b.x, b.y + s * .7); ctx.lineTo(b.x - s * .7, b.y); ctx.closePath(); ctx.fill(); break;
+      case 'tile': ctx.beginPath(); ctx.moveTo(b.x, b.y - s * .5); ctx.lineTo(b.x + s, b.y); ctx.lineTo(b.x, b.y + s * .5); ctx.lineTo(b.x - s, b.y); ctx.closePath(); ctx.stroke(); break;
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// =====================================================================================
+//  SUPERPOWER ICONS — thin light line-art around the head (head units: ears at ±0.5, up = −y)
+// =====================================================================================
+function drawIcon(icon, head, hue, t, alpha){
+  if (alpha <= 0) return;
+  const { x, y, u, a } = head;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(u, u);
+  ctx.globalAlpha = alpha; ctx.strokeStyle = hsl(hue, 85, 82); ctx.fillStyle = hsl(hue, 85, 75, .25);
+  ctx.lineWidth = 1.8 / u; ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.beginPath();
+  switch (icon) {
+    case 'pencil': {
+      ctx.save(); ctx.translate(.62, -.35); ctx.rotate(.45);
+      ctx.rect(-.06, -.5, .12, .78); ctx.moveTo(-.06, .28); ctx.lineTo(0, .44); ctx.lineTo(.06, .28); ctx.moveTo(-.06, -.4); ctx.lineTo(.06, -.4);
+      ctx.restore();
+      // a little floating sketch squiggle
+      ctx.moveTo(-.6, -1.05);
+      for (let i = 0; i <= 20; i++) { const s = i / 20; ctx.lineTo(-.6 + s * 1.2, -1.05 + Math.sin(s * 9 + t * 2) * .06 - s * .1); }
+      break;
+    }
+    case 'palette': {
+      for (let i = 0; i < 6; i++) {
+        const an = t * .7 + i * TAU / 6, px = Math.cos(an) * .95, py = -.15 + Math.sin(an) * .32;
+        ctx.save(); ctx.fillStyle = hsl(hue + i * 60, 90, 65); ctx.beginPath(); ctx.arc(px, py, .075, 0, TAU); ctx.fill(); ctx.restore();
+      }
+      ctx.ellipse(0, -.15, .95, .32, 0, 0, TAU);
+      break;
+    }
+    case 'letters': ctx.ellipse(0, -.85, .8, .2, 0, 0, TAU); break; // letters drawn below, unscaled
+    case 'cube': {
+      const s = .3, cx = 0, cy = -1.15, ay = t * .8, ax = .5;
+      const V = [];
+      for (const i of [-1, 1]) for (const j of [-1, 1]) for (const k of [-1, 1]) {
+        let X = i * s, Y = j * s, Z = k * s;
+        [X, Z] = [X * Math.cos(ay) - Z * Math.sin(ay), X * Math.sin(ay) + Z * Math.cos(ay)];
+        [Y, Z] = [Y * Math.cos(ax) - Z * Math.sin(ax), Y * Math.sin(ax) + Z * Math.cos(ax)];
+        V.push([cx + X, cy + Y]);
+      }
+      for (const [p, q] of [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]]) { ctx.moveTo(...V[p]); ctx.lineTo(...V[q]); }
+      break;
+    }
+    case 'phone': {
+      ctx.save(); ctx.translate(1.05, -.25 + Math.sin(t * 1.5) * .05); ctx.rotate(.12);
+      ctx.roundRect(-.2, -.38, .4, .76, .07);
+      ctx.moveTo(-.12, -.22); ctx.lineTo(.12, -.22); ctx.moveTo(-.12, -.1); ctx.lineTo(.05, -.1);
+      ctx.roundRect(-.12, .02, .24, .16, .03); ctx.moveTo(.04, .3); ctx.arc(0, .3, .04, 0, TAU);
+      ctx.restore();
+      // cursor
+      const cx = -.95 + Math.sin(t) * .08, cy = -.6;
+      ctx.moveTo(cx, cy); ctx.lineTo(cx, cy + .26); ctx.lineTo(cx + .07, cy + .19); ctx.lineTo(cx + .14, cy + .3); ctx.moveTo(cx + .1, cy + .16); ctx.lineTo(cx + .19, cy + .16); ctx.lineTo(cx, cy);
+      break;
+    }
+    case 'headset': {
+      ctx.arc(0, -.1, .66, Math.PI * 1.03, Math.PI * 1.97);
+      for (const s of [-1, 1]) ctx.roundRect(s * .66 - .13, -.18, .26, .44, .11);
+      ctx.moveTo(-.66, .22); ctx.quadraticCurveTo(-.56, .55, -.2, .53);
+      break;
+    }
+    case 'curve': {
+      const p0 = [-.7, -.85], p1 = [.1, -.85], p2 = [-.1, -1.45], p3 = [.7, -1.45];
+      ctx.moveTo(...p0); ctx.bezierCurveTo(...p1, ...p2, ...p3);
+      ctx.moveTo(...p0); ctx.lineTo(...p1); ctx.moveTo(...p3); ctx.lineTo(...p2);
+      for (const [px, py] of [p0, p3]) { ctx.moveTo(px, py - .08); ctx.lineTo(px + .08, py); ctx.lineTo(px, py + .08); ctx.lineTo(px - .08, py); ctx.closePath(); }
+      const s = (t * .5) % 1, e = s * s * (3 - 2 * s), mt = 1 - e;
+      const bx = mt ** 3 * p0[0] + 3 * mt * mt * e * p1[0] + 3 * mt * e * e * p2[0] + e ** 3 * p3[0];
+      const by = mt ** 3 * p0[1] + 3 * mt * mt * e * p1[1] + 3 * mt * e * e * p2[1] + e ** 3 * p3[1];
+      ctx.moveTo(bx + .06, by); ctx.arc(bx, by, .06, 0, TAU);
+      break;
+    }
+    case 'room': {
+      const iso = (X, Y, Z) => [(X - Y) * .5, -1.05 + (X + Y) * .25 - Z * .55];
+      const L = (a, b) => { ctx.moveTo(...iso(...a)); ctx.lineTo(...iso(...b)); };
+      L([0,0,0],[1,0,0]); L([1,0,0],[1,1,0]); L([1,1,0],[0,1,0]); L([0,1,0],[0,0,0]); // floor
+      L([0,0,0],[0,0,1]); L([1,0,0],[1,0,1]); L([0,1,0],[0,1,1]);                     // back walls
+      L([0,0,1],[1,0,1]); L([0,0,1],[0,1,1]);
+      L([.35,0,0],[.35,0,.6]); L([.35,0,.6],[.65,0,.6]); L([.65,0,.6],[.65,0,0]);    // door
+      L([0,.3,.45],[0,.7,.45]); L([0,.3,.75],[0,.7,.75]); L([0,.3,.45],[0,.3,.75]); L([0,.7,.45],[0,.7,.75]); // window
+      break;
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+  if (icon === 'letters') {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = hsl(hue, 85, 82); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `italic 600 ${u * .32 | 0}px Georgia,serif`;
+    const L = ['A', 'g', '&', 'R', '?'];
+    L.forEach((ch, i) => {
+      const an = t * .6 + i * TAU / L.length, lx = Math.cos(an) * .8, ly = -.85 + Math.sin(an) * .2;
+      ctx.fillText(ch, x + (lx * Math.cos(a) - ly * Math.sin(a)) * u, y + (lx * Math.sin(a) + ly * Math.cos(a)) * u);
+    });
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// =====================================================================================
+//  PEOPLE
+// =====================================================================================
 const tracks = []; let deck = [];
 function nextPersona(exclude){
   const used = new Set(tracks.map(t => t.pi)); used.add(exclude);
@@ -103,107 +314,212 @@ function mapper(){
   return p => ({ x: W - (ox + p.x * dw), y: oy + p.y * dh, v: p.visibility ?? 1 });
 }
 function updateTracks(poses, t){
-  const map = mapper(), dets = poses.map(lm => lm.map(map)), used = new Set();
-  const pairs = [];
+  const map = mapper(), dets = poses.map(lm => lm.map(map)), used = new Set(), tu = new Set(), pairs = [];
   tracks.forEach((tr, ti) => dets.forEach((d, di) => pairs.push([dist(tr.raw[0], d[0]), ti, di])));
   pairs.sort((a, b) => a[0] - b[0]);
-  const tu = new Set();
   for (const [d, ti, di] of pairs) { if (d > W * .25 || tu.has(ti) || used.has(di)) continue; tu.add(ti); used.add(di); tracks[ti].raw = dets[di]; tracks[ti].seen = t; }
-  dets.forEach((d, di) => { if (used.has(di)) return;
+  dets.forEach((d, di) => {
+    if (used.has(di)) return;
     const pi = nextPersona(-1);
-    tracks.push({ pi, raw: d, pts: d.map(p => ({ ...p })), seen: t, born: t, next: t + SWITCH_SEC, switchT: t, dots: Array.from({ length: DOTS }, newDot), lastUp: 0 });
+    const tr = { pi, prev: -1, raw: d, pts: d.map(p => ({ ...p })), seen: t, born: t, switchT: t + 1.8, next: t + 1.8 + SWITCH_SEC,
+      body: makeBody(PUFFS), hist: { 15: [], 16: [] }, head: null, S: 1, flash: 0, collab: -9 };
+    // new people are born from the host cloud if it is on screen
+    if (host.alpha > .2) tr.body.forEach((p, i) => { const h = host.body[i % host.body.length]; p.x = h.x; p.y = h.y; });
+    tracks.push(tr);
   });
 }
 function transform(tr, t){
-  tr.pi = nextPersona(tr.pi); tr.switchT = t; tr.next = t + SWITCH_SEC;
-  for (const d of tr.dots) { const a = rnd(0, TAU), s = rnd(4, 14); d.vx += Math.cos(a) * s; d.vy += Math.sin(a) * s; }
+  tr.prev = tr.pi; tr.pi = nextPersona(tr.pi); tr.switchT = t; tr.next = t + SWITCH_SEC; tr.flash = 1;
+  scatter(tr.body, 12);
+  const per = PERSONAS[tr.pi];
+  for (let i = 0; i < 40; i++) addBit('spark', tr.head.x + rnd(-1, 1) * tr.head.u, tr.head.y + rnd(-1, 1) * tr.head.u, per.hue, tr.S);
 }
-
-// ---- render ----
-let showLabels = true, showFps = false, fps = 60, lastSeen = 0;
-function renderPerson(tr, t, k){
-  const P = tr.pts, per = PERSONAS[tr.pi];
+function derive(tr, k){
+  const P = tr.pts;
   for (let i = 0; i < P.length; i++) { const a = P[i], b = tr.raw[i]; a.x += (b.x - a.x) * .3 * k; a.y += (b.y - a.y) * .3 * k; a.v = b.v; }
-  const S = clamp(dist(P[11], P[12]) / 110, .4, 3);
+  tr.S = clamp(dist(P[11], P[12]) / 110, .4, 3.5);
   let A = P[7], B = P[8]; if (A.x > B.x) [A, B] = [B, A];
-  const hx = (A.x + B.x) / 2, hy = (A.y + B.y) / 2, u = Math.max(dist(A, B) * 1.12, S * 40), ha = Math.atan2(B.y - A.y, B.x - A.x);
-  const hue = per.hue + (t - tr.switchT) * 15;
-  const appear = clamp((t - tr.switchT) / 1.2, 0, 1);
+  tr.head = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2, u: Math.max(dist(A, B) * 1.12, tr.S * 40), a: Math.atan2(B.y - A.y, B.x - A.x) };
+}
+const personHue = (tr, t) => PERSONAS[tr.pi].hue + Math.sin(t * .4 + tr.born) * 25;
 
-  // dots
-  ctx.fillStyle = hsl(hue, 80, 72);
-  const sz = clamp(S * 1.6, 1.2, 3.5);
-  for (const d of tr.dots) {
-    let tx, ty;
-    if (d.head) { tx = hx + Math.cos(d.ang) * u * .5 * Math.sqrt(Math.abs(d.off)); ty = hy + Math.sin(d.ang) * u * .62 * Math.sqrt(Math.abs(d.off)); }
-    else { const [ai, bi] = BONES[d.bi], a = P[ai], b = P[bi];
-      if (a.v < .4 || b.v < .4) { tx = d.x; ty = d.y; }
-      else { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, sp = (d.bi >= 12 ? 20 : 7) * S;
-        tx = a.x + dx * d.r - dy / l * d.off * sp; ty = a.y + dy * d.r + dx / l * d.off * sp; } }
-    tx += Math.sin(t * 2 + d.ph) * 2 * S; ty += Math.cos(t * 1.7 + d.ph) * 2 * S;
-    d.vx = d.vx * .86 + (tx - d.x) * .045 * k; d.vy = d.vy * .86 + (ty - d.y) * .045 * k;
-    d.x += d.vx * k; d.y += d.vy * k;
-    ctx.fillRect(d.x, d.y, sz, sz);
+function renderCloudPerson(tr, t, k){
+  const per = PERSONAS[tr.pi], hue = personHue(tr, t), revealed = t >= tr.switchT;
+  // before the first reveal the cloud is white-lavender, then it takes the superpower's colour
+  const h = revealed ? hue : 250, spread = revealed ? (per.trail === 'rainbow' ? 5 : 1) : .3;
+  stepBody(tr.body, tr.pts, tr.head, tr.S, h, 1, k, t, .05, spread);
+  if (tr.flash > 0) { const r = tr.head.u * (2 + (1 - tr.flash) * 4); cctx.globalCompositeOperation = 'lighter'; cctx.globalAlpha = tr.flash * .35;
+    cctx.drawImage(puff(hue), tr.head.x - r, tr.head.y - r, r * 2, r * 2); cctx.globalAlpha = 1; tr.flash = Math.max(0, tr.flash - .03 * k); }
+  // hands breathe smoke in the superpower colour
+  for (const i of [15, 16]) {
+    const w = tr.pts[i]; if (w.v < .5) continue;
+    const H_ = tr.hist[i]; const pr = H_[H_.length - 1];
+    const vx = pr ? w.x - pr.x : 0, vy = pr ? w.y - pr.y : 0, sp = Math.hypot(vx, vy);
+    if (Math.random() < (.3 + sp * .08) * k) addSmoke(w.x, w.y, per.trail === 'rainbow' ? t * 120 + i * 40 : hue + rnd(-30, 30), tr.S, vx, vy, revealed ? 1 : .6);
   }
+}
 
-  // hands leave a soft trail
-  for (const i of [15, 16]) if (P[i].v > .5 && Math.random() < .8 * k)
-    sparks.push({ x: P[i].x, y: P[i].y, vx: rnd(-.6, .6), vy: rnd(-1, .2), life: 1, hue });
+function renderCrispPerson(tr, t, k){
+  const per = PERSONAS[tr.pi], hue = personHue(tr, t), age = t - tr.switchT, P = tr.pts, h = tr.head;
+  // hand trails in the superpower's style
+  for (const i of [15, 16]) {
+    const w = P[i], H_ = tr.hist[i];
+    if (w.v < .5) { H_.length = 0; continue; }
+    H_.push({ x: w.x, y: w.y }); if (H_.length > 26) H_.shift();
+    const pr = H_[H_.length - 2], sp = pr ? dist(w, pr) : 0;
+    if (age < 0) continue;
+    const n = (.15 + Math.min(sp * .05, 1.5)) * k;
+    const kind = { letters: 'letter', wire: 'wire', cards: 'card', pixels: 'pixel', tiles: 'tile', streak: 'diamond', rainbow: 'spark', sketch: 'spark' }[per.trail];
+    if (Math.random() < n) addBit(kind, w.x, w.y, per.trail === 'rainbow' ? t * 120 : hue, tr.S, pr ? w.x - pr.x : 0, pr ? w.y - pr.y : 0);
+    if ((per.trail === 'sketch' || per.trail === 'streak') && H_.length > 3) {
+      ctx.strokeStyle = hsl(hue, 80, 82); ctx.lineCap = ctx.lineJoin = 'round';
+      const passes = per.trail === 'sketch' ? 2 : 1;
+      for (let p = 0; p < passes; p++) {
+        ctx.lineWidth = per.trail === 'sketch' ? 1.2 : 2.5; ctx.beginPath();
+        H_.forEach((q, j) => { const jx = per.trail === 'sketch' ? rnd(-2, 2) : 0; j ? ctx.lineTo(q.x + jx, q.y + jx) : ctx.moveTo(q.x, q.y); });
+        ctx.globalAlpha = .6; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+  // sparkle dust on the body
+  if (Math.random() < .5 * k) { const [a, b] = pick(BONES); if (P[a].v > .5 && P[b].v > .5) { const r = Math.random(); addBit('spark', P[a].x + (P[b].x - P[a].x) * r, P[a].y + (P[b].y - P[a].y) * r, hue, tr.S * .6); } }
 
-  // head-piece
-  ctx.save(); ctx.translate(hx, hy); ctx.rotate(ha); const g = .8 + .2 * appear; ctx.scale(u * g, u * g);
-  ctx.globalAlpha = appear; ctx.strokeStyle = hsl(hue, 85, 78); ctx.lineWidth = 1.6 / (u * g); ctx.lineJoin = ctx.lineCap = 'round';
-  drawAcc(per.acc, t); ctx.restore(); ctx.globalAlpha = 1;
-
-  // label
+  // first arrival: scanning ring before the reveal
+  if (age < 0) {
+    const p = 1 + age / 1.8, r = h.u * (3.2 - p * 2.4);
+    ctx.strokeStyle = 'rgba(230,225,255,.8)'; ctx.lineWidth = 1.5; ctx.setLineDash([h.u * .12, h.u * .08]);
+    ctx.lineDashOffset = -t * 60; ctx.beginPath(); ctx.arc(h.x, h.y, r, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    if (showLabels) label(h, 'SCANNING YOUR DESIGN DNA' + '.'.repeat(1 + (t * 3 | 0) % 3), '', 1, false, 0);
+    return;
+  }
+  // icon (cross-fade with the previous one during a switch)
+  const fade = clamp(age / .8, 0, 1);
+  if (tr.prev >= 0 && fade < 1) drawIcon(PERSONAS[tr.prev].icon, h, hue, t, 1 - fade);
+  drawIcon(per.icon, h, hue, t, fade);
   if (showLabels) {
-    const fs = clamp(u * .15, 11, 22), up = u * 1.75;
-    ctx.globalAlpha = appear * .7; ctx.fillStyle = '#fff'; ctx.font = `300 ${fs}px "Segoe UI",system-ui,sans-serif`;
-    ctx.letterSpacing = `${fs * .4}px`; ctx.textAlign = 'center';
-    ctx.fillText(per.name, hx + Math.sin(ha) * up + fs * .2, hy - Math.cos(ha) * up);
-    ctx.letterSpacing = '0px'; ctx.globalAlpha = 1;
+    const big = clamp(1 - (age - 2.6) / .8, 0, 1); // big reveal for ~3 s, then settles into a small label
+    label(h, per.name, big > 0 ? 'YOU ARE A FUTURE' : 'FUTURE', fade, true, big);
   }
-
-  // both hands above head → transform now; otherwise every SWITCH_SEC
-  const handsUp = P[15].v > .5 && P[16].v > .5 && P[15].y < hy - u * .5 && P[16].y < hy - u * .5;
-  if ((handsUp && t - tr.switchT > 2.5) || t > tr.next) transform(tr, t);
+  // both hands above the head → new superpower
+  const up = h.y - h.u * .5;
+  if (P[15].v > .5 && P[16].v > .5 && P[15].y < up && P[16].y < up && age > 2.5) transform(tr, t);
+  else if (t > tr.next) transform(tr, t);
+}
+function label(h, main, small, alpha, glow, big){
+  let fs = clamp(h.u * (.17 + big * .17), 12, 22 + big * 30); const up = h.u * (1.95 + big * .25);
+  ctx.font = `400 ${fs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .3}px`;
+  const maxW = W / Math.max(1, tracks.length) * .88, mw = ctx.measureText(main).width;
+  if (mw > maxW) fs *= maxW / mw;
+  const x = h.x + Math.sin(h.a) * up, y = Math.max(fs * 2.4, h.y - Math.cos(h.a) * up);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
+  if (small) { ctx.globalAlpha = alpha * .65; ctx.font = `300 ${fs * .45 | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .25}px`; ctx.fillText(small, x + fs * .12, y - fs * 1.05); }
+  ctx.globalAlpha = alpha * (big ? 1 : .8); ctx.font = `${big ? 400 : 300} ${fs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .3}px`;
+  if (glow && big) { ctx.shadowColor = 'rgba(255,255,255,.8)'; ctx.shadowBlur = fs * .6; }
+  ctx.fillText(main, x + fs * .15, y); ctx.shadowBlur = 0; ctx.letterSpacing = '0px'; ctx.globalAlpha = 1;
 }
 
-function drawSparks(k){
-  for (let i = sparks.length - 1; i >= 0; i--) {
-    const s = sparks[i]; s.life -= .02 * k;
-    if (s.life <= 0) { sparks[i] = sparks[sparks.length - 1]; sparks.pop(); continue; }
-    s.x += s.vx * k; s.y += s.vy * k; s.vy -= .01 * k;
-    ctx.globalAlpha = s.life * .8; ctx.fillStyle = hsl(s.hue, 80, 75); ctx.fillRect(s.x, s.y, 2, 2);
+// high-five / hands close together → collab
+function collabs(t, k){
+  for (let i = 0; i < tracks.length; i++) for (let j = i + 1; j < tracks.length; j++) {
+    const A = tracks[i], B = tracks[j];
+    for (const a of [15, 16]) for (const b of [15, 16]) {
+      const p = A.pts[a], q = B.pts[b];
+      if (p.v < .5 || q.v < .5 || dist(p, q) > Math.max(50, W * .05)) continue;
+      const m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+      if (t - A.collab > 1.5) { for (let n = 0; n < 30; n++) addBit('spark', m.x, m.y, rnd(0, 360), (A.S + B.S) / 2); for (let n = 0; n < 12; n++) addSmoke(m.x, m.y, rnd(0, 360), A.S, rnd(-6, 6), rnd(-6, 6), 1.5); }
+      A.collab = B.collab = t; A.collabAt = m;
+      const hA = A.head, hB = B.head;
+      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(hA.x, hA.y);
+      for (let s = 1; s < 12; s++) { const f = s / 12; ctx.lineTo(hA.x + (hB.x - hA.x) * f + rnd(-8, 8), hA.y + (hB.y - hA.y) * f + rnd(-8, 8) - Math.sin(f * Math.PI) * 40); }
+      ctx.lineTo(hB.x, hB.y); ctx.stroke();
+    }
+    if (t - A.collab < 1.5 && showText) {
+      const fs = clamp(W / 50, 16, 34), x = A.collabAt.x, y = Math.max(fs * 4, A.collabAt.y - fs * 2);
+      ctx.globalAlpha = 1 - (t - A.collab) / 1.5; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `300 ${fs}px "Segoe UI",system-ui,sans-serif`;
+      ctx.letterSpacing = `${fs * .35}px`; ctx.fillText('COLLAB MODE', x + fs * .17, y); ctx.letterSpacing = '0px'; ctx.globalAlpha = 1;
+    }
   }
-  ctx.globalAlpha = 1;
-  if (sparks.length > 800) sparks.splice(0, sparks.length - 800);
 }
 
-const stars = Array.from({ length: 120 }, () => ({ x: rnd(0, 1), y: rnd(0, 1), p: rnd(0, TAU), s: rnd(.002, .008) }));
+// =====================================================================================
+//  THE HOST — a giant friendly cloud figure that waves people in when nobody is there
+// =====================================================================================
+const host = { alpha: 0, body: [], ready: false };
+function hostPose(t){
+  const cx = W * .5 + Math.sin(t * .35) * W * .03, u = H * .13, P = [];
+  for (let i = 0; i < 33; i++) P[i] = { x: cx, y: H * .3, v: 1 };
+  const set = (i, x, y) => P[i] = { x, y, v: 1 };
+  const hy = H * .27 + Math.sin(t * .8) * H * .01;
+  set(0, cx, hy); set(7, cx - u * .5, hy); set(8, cx + u * .5, hy);
+  const sh = H * .44; set(11, cx - H * .12, sh); set(12, cx + H * .12, sh);
+  set(13, cx - H * .17, H * .6 + Math.sin(t) * 5); set(15, cx - H * .17 + Math.sin(t * .9) * 10, H * .76);
+  // right arm waves hello
+  const ex = cx + H * .23, ey = H * .4; set(14, ex, ey);
+  const th = 1.25 + Math.sin(t * 4.2) * .4; set(16, ex + Math.cos(th) * H * .15, ey - Math.sin(th) * H * .15);
+  set(23, cx - H * .08, H * .78); set(24, cx + H * .08, H * .78);
+  set(25, cx - H * .09, H * 1.02); set(26, cx + H * .09, H * 1.02); set(27, cx - H * .09, H * 1.25); set(28, cx + H * .09, H * 1.25);
+  return { P, head: { x: cx, y: hy, u, a: 0 }, S: (H * .24) / 110 };
+}
+function renderHost(t, k, idleFor){
+  const want = running && (idleFor > 1.5 || !tracks.length && demoIdle) ? 1 : 0;
+  host.alpha += (want - host.alpha) * Math.min(1, (want ? .012 : .04) * k);
+  if (host.alpha < .01) { host.ready = false; return; }
+  if (!host.ready) { host.body = makeBody(320, .28); host.ready = true; }
+  let { P, head, S } = hostPose(t);
+  // when someone arrives, the host's cloud flows into them as it fades
+  if (tracks.length) ({ pts: P, head, S } = tracks[0]);
+  stepBody(host.body, P, head, S, 245 + Math.sin(t * .3) * 30, host.alpha * .6, k, t, tracks.length ? .03 : .04, .8);
+  if (!tracks.length && Math.random() < .5 * k) addSmoke(P[16].x, P[16].y, pal(1, t), S * .8, 0, -1);
+}
+function renderHostCrisp(t){
+  if (host.alpha < .05 || tracks.length) return;
+  const { head } = hostPose(t);
+  // friendly glowing eyes that blink
+  const blink = (t % 4.5) < .15 ? .15 : 1;
+  ctx.globalAlpha = host.alpha * .85; ctx.fillStyle = '#140c2a';
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(head.x + s * head.u * .19, head.y - head.u * .02, head.u * .065, head.u * .1 * blink, 0, 0, TAU); ctx.fill(); }
+  ctx.beginPath(); ctx.arc(head.x, head.y + head.u * .17, head.u * .12, .15 * Math.PI, .85 * Math.PI); ctx.lineWidth = head.u * .03; ctx.strokeStyle = '#140c2a'; ctx.stroke();
+  // invitation text
+  const i = Math.floor(t / 4) % INVITES.length, ph = (t / 4) % 1, a = Math.min(1, Math.sin(ph * Math.PI) * 2.2) * host.alpha;
+  const [l1, l2] = INVITES[i], f = clamp(W / 26, 22, 70);
+  const bg = ctx.createRadialGradient(W / 2, H * .82, 0, W / 2, H * .82, W * .4); bg.addColorStop(0, 'rgba(3,2,10,.75)'); bg.addColorStop(1, 'rgba(3,2,10,0)');
+  ctx.save(); ctx.globalAlpha = host.alpha; ctx.translate(W / 2, H * .82); ctx.scale(1, .3); ctx.translate(-W / 2, -H * .82); ctx.fillStyle = bg; ctx.fillRect(0, H * .82 - W * .4, W, W * .8); ctx.restore();
+  ctx.globalAlpha = a; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `200 ${f}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${f * .25}px`;
+  ctx.shadowColor = hsl(pal(0, t), 80, 70); ctx.shadowBlur = f * .7;
+  ctx.fillText(l1, W / 2 + f * .12, H * .8);
+  ctx.shadowBlur = 0;
+  if (l2) { ctx.globalAlpha = a * .75; ctx.font = `300 ${f * .38}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${f * .15}px`; ctx.fillText(l2, W / 2 + f * .07, H * .8 + f * 1.05); }
+  ctx.letterSpacing = '0px'; ctx.globalAlpha = 1;
+}
+
+// =====================================================================================
+//  UI
+// =====================================================================================
+let showLabels = true, showText = true, showFps = false, fps = 60, lastSeen = 0, demoIdle = false;
 function drawUI(t){
-  // background stars drift slowly
-  ctx.fillStyle = 'rgba(200,200,255,.5)';
-  for (const s of stars) { s.y -= s.s / 60; if (s.y < 0) s.y = 1; ctx.globalAlpha = .25 + .25 * Math.sin(t + s.p); ctx.fillRect(s.x * W, s.y * H, 1.5, 1.5); }
-  ctx.globalAlpha = .45; ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
-  const f = clamp(W / 100, 10, 15);
+  if (!showText) return;
+  const f = clamp(W / 100, 10, 16);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
   ctx.font = `300 ${f}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${f * .5}px`;
-  ctx.fillText(TITLE, f * 2, f * 2.5); ctx.globalAlpha = .25; ctx.fillText(SUB, f * 2, f * 4.2);
-  if (running && t - lastSeen > 1.5) {
-    const b = clamp(W / 32, 18, 44);
-    ctx.globalAlpha = .35 + .25 * Math.sin(t * 1.3); ctx.textAlign = 'center';
-    ctx.font = `200 ${b}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${b * .4}px`;
-    ctx.fillText('STEP IN', W / 2 + b * .2, H / 2);
+  ctx.globalAlpha = .6; ctx.fillText(TITLE, f * 2, f * 2.6); ctx.globalAlpha = .3; ctx.fillText(SUB, f * 2, f * 4.3);
+  if (tracks.length) {
+    const tip = TIPS[Math.floor(t / 6) % TIPS.length], ph = (t / 6) % 1;
+    ctx.globalAlpha = Math.min(1, Math.sin(ph * Math.PI) * 2) * .6; ctx.textAlign = 'center';
+    ctx.fillText(tip, W / 2 + f * .25, H - f * 2.5);
   }
-  if (showFps) { ctx.globalAlpha = 1; ctx.letterSpacing = '0px'; ctx.textAlign = 'right'; ctx.font = '13px monospace'; ctx.fillStyle = '#7f7'; ctx.fillText(`${fps | 0} fps · ${tracks.length} people`, W - 14, 20); }
+  if (showFps) { ctx.globalAlpha = 1; ctx.letterSpacing = '0px'; ctx.textAlign = 'right'; ctx.font = '13px monospace'; ctx.fillStyle = '#7f7';
+    ctx.fillText(`${fps | 0} fps · ${tracks.length} people · ${smoke.length} smoke · ${bits.length} bits`, W - 14, 20); }
   ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
 }
 
-// ---- detection ----
+// =====================================================================================
+//  DETECTION + MAIN LOOP
+// =====================================================================================
 let landmarker = null, stream = null, demo = false, running = false, lastDetect = 0, lastVT = -1;
 function detect(now, t){
-  if (now - lastDetect < DETECT_MS) return;
-  lastDetect = now;
+  if (now - lastDetect < DETECT_MS) return; lastDetect = now;
   let poses;
   if (demo) poses = demoPeople(t);
   else { if (!landmarker || video.readyState < 2 || video.currentTime === lastVT) return;
@@ -217,34 +533,53 @@ function frame(now){
   const dt = Math.min(.05, (now - last) / 1000); last = now; const k = dt * 60, t = now / 1000;
   fa += dt; fn++; if (fa > .5) { fps = fn / fa; fa = fn = 0; }
   if (running) detect(now, t);
-  for (let i = tracks.length - 1; i >= 0; i--) if (t - tracks[i].seen > .8) {
-    for (const d of tracks[i].dots) if (Math.random() < .3) sparks.push({ x: d.x, y: d.y, vx: rnd(-2, 2), vy: rnd(-2, 2), life: 1, hue: PERSONAS[tracks[i].pi].hue });
+  for (let i = tracks.length - 1; i >= 0; i--) if (t - tracks[i].seen > .9) {
+    const tr = tracks[i]; for (const d of tr.body) if (Math.random() < .25) addSmoke(d.x, d.y, personHue(tr, t), tr.S, rnd(-3, 3), rnd(-3, 1));
     tracks.splice(i, 1);
   }
   if (tracks.length) lastSeen = t;
-  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fillRect(0, 0, W, H); // soft trails
-  for (const tr of tracks) renderPerson(tr, t, k);
-  drawSparks(k);
+  for (const tr of tracks) derive(tr, k);
+
+  // cloud layer: slow fade = smoky trails
+  cctx.globalCompositeOperation = 'destination-out'; cctx.globalAlpha = 1;
+  cctx.fillStyle = 'rgba(0,0,0,.13)'; cctx.fillRect(0, 0, W, H);
+  drawNebula(t, tracks.length ? .8 : 1);
+  renderHost(t, k, running ? t - lastSeen : 0);
+  for (const tr of tracks) renderCloudPerson(tr, t, k);
+  stepSmoke(k);
+
+  // main layer: upscale clouds, then crisp light on top
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bgCv, 0, 0, bgCv.width, bgCv.height, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(cloudCv, 0, 0, cloudCv.width, cloudCv.height, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-over';
+  for (const tr of tracks) renderCrispPerson(tr, t, k);
+  collabs(t, k);
+  drawBits(k, t);
+  renderHostCrisp(t);
   drawUI(t);
 }
 requestAnimationFrame(frame);
 
-// demo dancers (no camera needed)
+// demo dancers: people walk in and out so the host and reveals can be tested without a camera
 function demoPeople(t){
-  const out = [], n = 1 + (Math.floor(t / 12) % 3);
+  const cyc = t % 30, n = cyc < 6 ? 0 : cyc < 16 ? 1 : cyc < 24 ? 2 : 3;
+  demoIdle = n === 0;
+  const out = [];
   for (let k = 0; k < n; k++) {
-    const cx = n === 1 ? .5 : .3 + k * (.4 / (n - 1)), ph = k * 2.1, p = [];
+    const cx = n === 1 ? .5 : .28 + k * (.44 / (n - 1)), ph = k * 2.1, p = [];
     const set = (i, x, y) => p[i] = { x, y, visibility: 1 };
     const limb = (o, a, l) => ({ x: o.x + Math.sin(a) * l * .5625, y: o.y + Math.cos(a) * l });
     const x0 = cx + Math.sin(t * 1.1 + ph) * .02;
-    for (let i = 0; i < 33; i++) set(i, x0, .3);
-    set(0, x0, .3); set(7, x0 + .028, .3); set(8, x0 - .028, .3);
-    const sL = { x: x0 + .065, y: .42 }, sR = { x: x0 - .065, y: .42 }; set(11, sL.x, sL.y); set(12, sR.x, sR.y);
-    const up = Math.sin(t * .8 + ph) > .8 ? 2.9 : 0;
+    for (let i = 0; i < 33; i++) set(i, x0, .32);
+    set(7, x0 + .028, .32); set(8, x0 - .028, .32);
+    const sL = { x: x0 + .065, y: .45 }, sR = { x: x0 - .065, y: .45 }; set(11, sL.x, sL.y); set(12, sR.x, sR.y);
+    const up = Math.sin(t * .7 + ph) > .85 ? 2.9 : 0;
     const aL = up || .5 + (Math.sin(t * 1.9 + ph) * .5 + .5) * 1.9, aR = -(up || .5 + (Math.sin(t * 1.6 + ph + 1) * .5 + .5) * 1.9);
     const eL = limb(sL, aL, .12), eR = limb(sR, aR, .12), wL = limb(eL, aL + .4, .11), wR = limb(eR, aR - .4, .11);
     set(13, eL.x, eL.y); set(14, eR.x, eR.y); set(15, wL.x, wL.y); set(16, wR.x, wR.y);
-    const hL = { x: x0 + .045, y: .64 }, hR = { x: x0 - .045, y: .64 }; set(23, hL.x, hL.y); set(24, hR.x, hR.y);
+    const hL = { x: x0 + .045, y: .67 }, hR = { x: x0 - .045, y: .67 }; set(23, hL.x, hL.y); set(24, hR.x, hR.y);
     const kL = limb(hL, .08, .15), kR = limb(hR, -.08, .15); set(25, kL.x, kL.y); set(26, kR.x, kR.y);
     const nL = limb(kL, 0, .14), nR = limb(kR, 0, .14); set(27, nL.x, nL.y); set(28, nR.x, nR.y);
     out.push(p);
@@ -252,7 +587,9 @@ function demoPeople(t){
   return out;
 }
 
-// ---- start-up ----
+// =====================================================================================
+//  START-UP
+// =====================================================================================
 const status = m => $('#status').textContent = m;
 async function loadModel(){
   status('Loading…');
@@ -266,17 +603,17 @@ async function loadModel(){
 let cams = [], camIdx = 0;
 async function startCamera(id){
   if (stream) stream.getTracks().forEach(s => s.stop());
-  const v = { width: { ideal: 640 }, height: { ideal: 360 } };
+  const v = { width: { ideal: 960 }, height: { ideal: 540 } };
   stream = await navigator.mediaDevices.getUserMedia({ video: id ? { ...v, deviceId: { exact: id } } : v, audio: false });
   video.srcObject = stream; await video.play(); lastVT = -1;
   cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
 }
 const fullscreen = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); };
-const launch = () => { $('#start').style.display = 'none'; document.body.classList.add('running'); running = true; };
+const launch = () => { $('#start').style.display = 'none'; document.body.classList.add('running'); running = true; lastSeen = performance.now() / 1000 - 2; };
 $('#go').onclick = async () => {
   if (location.protocol === 'file:') { status('Open this with the START file in the folder (it starts a small local server), not by double-clicking index.html.'); return; }
   fullscreen();
-  try { status('Asking for camera…'); await startCamera(); if (!landmarker) await loadModel(); demo = false; status(''); launch(); }
+  try { status('Asking for camera…'); await startCamera(); if (!landmarker) await loadModel(); demo = false; demoIdle = false; status(''); launch(); }
   catch (e) { console.error(e); status('Could not start: ' + (e.message || e)); }
 };
 $('#demoBtn').onclick = () => { fullscreen(); demo = true; launch(); };
@@ -287,9 +624,10 @@ addEventListener('keydown', async e => {
   const t = performance.now() / 1000;
   if (key === 'f') document.fullscreenElement ? document.exitFullscreen() : fullscreen();
   if (key === 'l') showLabels = !showLabels;
+  if (key === 'h') showText = !showText;
   if (key === 'p') showFps = !showFps;
-  if (key === 'n') tracks.forEach(tr => transform(tr, t));
-  if (key === 'd') { demo = !demo; tracks.forEach(tr => tr.seen = -99); }
+  if (key === 'n') tracks.forEach(tr => { if (t > tr.switchT) transform(tr, t); });
+  if (key === 'd') { demo = !demo; demoIdle = false; tracks.forEach(tr => tr.seen = -99); }
   if (key === 'c' && cams.length > 1) { camIdx = (camIdx + 1) % cams.length; try { await startCamera(cams[camIdx].deviceId); } catch (err) { console.error(err); } }
 });
 </script>

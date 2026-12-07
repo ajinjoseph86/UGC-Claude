@@ -1,24 +1,39 @@
-# Open House Mirror — Diploma in Design
+# Discover Your Design Superpower — Diploma in Design Open House
 
-A minimal webcam installation for a TV. Each person who steps in becomes a figure made of small dots of light,
-with a thin line-drawn head-piece (gamer headset, crown, wizard hat, halo, visor, horns, cat ears, helmet, antennae).
-The colour slowly shifts. Every 10 seconds each person dissolves and changes into a new identity.
-Raising both hands above your head changes it straight away.
+An interactive cloud-and-light mirror for a TV, built to get secondary school students excited about design.
 
-It runs fully offline on this computer. The tracking library and AI model are in `lib/` and `models/`, and it uses the
-laptop's graphics chip.
+**When nobody is there:** a giant friendly cloud figure waves and invites people in ("Hey, you there!",
+"Ever wondered what kind of designer you could be?", "Step into the light…").
+
+**When someone steps in:** the cloud flows into them, a ring scans their "design DNA", and then they're revealed:
+"YOU ARE A FUTURE … ILLUSTRATOR / COLOUR ALCHEMIST / TYPOGRAPHER / PRODUCT DESIGNER / UX DESIGNER / GAME DESIGNER /
+MOTION DESIGNER / SPACE DESIGNER". Each person becomes a glowing cloud figure in their superpower's colour, with a
+line-drawn icon (pencil, colour wheel, floating letters, 3D cube, phone UI, gaming headset, animation curve,
+isometric room). Their hands leave matching trails: sketch lines, letters, wireframes, UI cards, pixels and so on.
+
+- Stay a while → a new superpower every 12 s, with a flash of light
+- Raise both hands → switch superpower now
+- High-five a friend → "COLLAB MODE" light bridge
+- The whole scene slowly drifts through light palettes (dawn, aurora, sunset, ocean, dusk)
+
+Runs fully offline on this computer. The tracking library and AI models are in `lib/` and `models/`.
 
 ## Start
-- **Windows:** double-click `START (Windows).bat`. Your browser opens the mirror. Keep the black window open.
-- **Mac:** double-click `START (Mac).command`. The first time, macOS may block it: right-click it, choose Open, then click Open.
+- **Windows:** double-click `START (Windows).bat` and keep the black window open.
+- **Mac:** double-click `START (Mac).command`. The first time, right-click it and choose Open.
 
-Then click **START**, allow the camera, and press **F** for fullscreen. **DEMO** shows animated dancers without a camera.
-Do not open `index.html` directly. It needs the start file.
+Then click **START**, allow the camera, and press **F** for fullscreen. **DEMO** plays a 30-second loop
+(host → 1 → 2 → 3 people) without a camera.
 
 ## Keys
-F fullscreen · N transform everyone now · L labels on/off · C next camera · D demo · P show fps · Esc menu
+F fullscreen · N new superpower for everyone · L labels · H hide text · C next camera · D demo · P fps · Esc menu
 
-## Options (add to the address, e.g. http://localhost:8000/?switch=8)
-`switch=10` seconds between transformations · `people=3` max people · `dots=260` dots per person · `title=...&sub=...`
+## Options (add to the address, e.g. http://localhost:8000/?model=full&cloud=3)
+- `model=full` more accurate tracking (use on a powerful PC)
+- `cloud=3` finer, smoother clouds (powerful PC); `cloud=5` faster
+- `switch=12` seconds per superpower · `people=4` max people · `puffs=170` cloud density
+- `title=...&sub=...` on-screen text
 
-`full.html` is the earlier, heavier "ethereal" version. It needs internet and a strong laptop.
+To change the superpower names or the invite lines, edit the `PERSONAS` and `INVITES` lists near the top of `index.html`.
+
+Other versions in this folder: `minimal.html` (dots only, for slow laptops) and `full.html` (the first version, needs internet).
