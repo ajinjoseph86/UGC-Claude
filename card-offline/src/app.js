@@ -122,7 +122,7 @@ function photoTile(side, i) {
   if (!s) {
     // the first empty one of the 3 main front photos is highlighted: that's where to click next
     const next = side === 'front' && i < 3 && slots.front.slice(0, 3).findIndex(x => !x) === i;
-    const el = tile('<b class="plus">+</b>' + ['Straight<small>phone flat above the card</small>', 'Tilted left<small>card tilted ~30°, shine showing</small>', 'Tilted right<small>card tilted ~30°, shine showing</small>',
+    const el = tile('<b class="plus" aria-hidden="true">+</b>' + ['Straight<small>phone flat above the card</small>', 'Tilted left<small>card tilted ~30°, shine showing</small>', 'Tilted right<small>card tilted ~30°, shine showing</small>',
       'Tilted up<small>optional · top edge lifted</small>', 'Tilted down<small>optional · bottom edge lifted</small>'][i], (i > 2 ? 'opt' : '') + (next ? ' next' : ''));
     if (next) { const h = document.createElement('span'); h.className = 'here'; h.textContent = (matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click') + (slots.front.some(Boolean) ? ' here next' : ' here to add'); el.append(h); }
     el.prepend(pickFiles('image/*', true, files => {
@@ -146,6 +146,12 @@ function drawSlots() {
   for (const side of ['front', 'back']) {
     document.querySelector(`.slots[data-side="${side}"]`).replaceChildren(...slots[side].map((_, i) => photoTile(side, i)));
   }
+  // step progress: counters and a check on each finished step
+  const nF = slots.front.slice(0, 3).filter(Boolean).length, extraF = slots.front.slice(3).filter(Boolean).length, nB = slots.back.filter(Boolean).length;
+  const step = (id, done, label) => { const n = $(id); n.classList.toggle('done', done); n.textContent = done ? '✓' : label; };
+  step('numName', !!$('cname').value.trim(), '1'); step('numFront', nF === 3, '2'); step('numBack', nB === 3, '3');
+  $('progFront').textContent = `${nF} / 3` + (extraF ? ` +${extraF}` : ''); $('progFront').classList.toggle('done', nF === 3);
+  $('progBack').textContent = nB ? `${nB} / 3` : 'Standard'; $('progBack').classList.toggle('done', nB === 3);
   const busy = [...slots.front, ...slots.back].some(s => s?.busy);
   const hasFront = slots.front.some(Boolean), fewFront = slots.front.filter(Boolean).length < 3;
   $('save').disabled = saving || busy || !hasFront || !$('cname').value.trim();
@@ -363,11 +369,11 @@ function drawGallery() {
     dots.setAttribute('aria-label', 'Options for ' + c.name); dots.setAttribute('aria-haspopup', 'menu');
     dots.onclick = e => { e.preventDefault(); e.stopPropagation(); cardMenu(dots, c); };
     a.append(img, ck, dots, el('div', { className: 'nm', textContent: c.name }));
-    if (c.folder && !org.folder) a.append(el('div', { className: 'fd', textContent: '📁 ' + c.folder }));
+    if (c.folder && !org.folder) a.append(el('div', { className: 'fd', textContent: c.folder }));
     dragTile(a);
     return a;
   }));
-  $('count').textContent = cards.length ? `(${cards.length})` : '';
+  $('count').textContent = cards.length || '';
   const empty = $('empty'); empty.hidden = !!list.length;
   if (!list.length) {
     if (!cards.length) { empty.replaceChildren(el('div', { className: 'big', textContent: 'No cards yet' }), el('div', { textContent: 'Add your first card with 3 photos of it.' }));
@@ -529,7 +535,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && org.sel.size && $('
 let viewer = null, shown = null, viewUrls = [];
 const turn = $('turn'), spin = $('spin'), light = $('light');
 function makeViewer() {
-  viewer = createViewer($('gl'), { onTurn: d => { turn.value = d; $('turnV').textContent = d + '°'; }, onWarn: (m, fatal) => { $(fatal ? 'msg' : 'meta').textContent = m; }, holo: false });
+  viewer = createViewer($('gl'), { onTurn: d => { turn.value = d; $('turnV').textContent = d + '°'; }, onWarn: (m, fatal) => { $(fatal ? 'msg' : 'meta').textContent = m; }, holo: false, transparent: true });
   turn.oninput = () => { viewer.setTurn(+turn.value); $('turnV').textContent = turn.value + '°'; };
   spin.oninput = () => { viewer.setSpin(+spin.value); $('spinV').textContent = +spin.value ? spin.value + '%' : 'Off'; };
   light.oninput = () => { viewer.setLight(+light.value); $('lightV').textContent = light.value + '°'; };

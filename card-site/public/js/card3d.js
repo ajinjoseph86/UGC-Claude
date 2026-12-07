@@ -140,8 +140,10 @@ function cardGeometry() {
 }
 
 // Creates a viewer on a canvas. Returns controls used by the page UI.
-export function createViewer(canvas, { onTurn, onWarn, holo = true } = {}) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, canvas, preserveDrawingBuffer: false });
+export function createViewer(canvas, { onTurn, onWarn, holo = true, transparent = false } = {}) {
+  // transparent: the page's own background shows behind the card
+  const renderer = new THREE.WebGLRenderer({ antialias: true, canvas, preserveDrawingBuffer: false, alpha: transparent });
+  if (transparent) renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
