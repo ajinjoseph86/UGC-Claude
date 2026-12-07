@@ -63,6 +63,12 @@ const VOICE = URLP.get('voice') !== '0';         // cute voice that says each mo
 const GAME_SEC = +URLP.get('gametime') || 60;   // DESIGN DASH time limit (seconds)
 const TARGET = +URLP.get('target') || 15;        // first player to this score wins
 const DETECT_MS = 40;
+// LEGENDARY: about 1 in LEGEND_N new people get a rare golden title (?legend=15; ?legend=0 turns it off)
+const LEGEND_N = +(URLP.get('legend') ?? 15);
+const LEGENDS = ['CREATIVE DIRECTOR', 'ART DIRECTOR', 'DESIGN VISIONARY', 'DESIGN LEGEND'];
+// HYPE METER: everyone's movement fills the bar; when it's full → a big finale (?hype=0 turns it off, ?hypetime=20 ≈ seconds of one person dancing to fill it)
+const HYPE = URLP.get('hype') !== '0';
+const HYPE_SEC = +URLP.get('hypetime') || 22;
 
 // Design superpowers. Rename freely to match your course's specialisations.
 const PERSONAS = [
@@ -118,7 +124,7 @@ const INVITES = [
   () => !FULL ? ['TRY AN ENERGY BLAST', 'HANDS TOGETHER… THEN PUSH!'] : REC.best ? [`TODAY'S FASTEST: ${REC.best}s`, `JUMP 3 TIMES · RACE TO ${TARGET} · BEAT IT!`] : ['JUMP 3 TIMES', 'TO PLAY DESIGN DASH'],
 ];
 // Rotating tips while people are playing
-const TIPS = !FULL ? ['HANDS TOGETHER, CHARGE… THEN PUSH!', 'MAKE A HEART OVER YOUR HEAD', 'JUMP 10 TIMES TO BURST YOUR BUBBLE', 'HOLD HANDS WITH A FRIEND · NICE TEAMWORK', 'JOIN HANDS UP HIGH WITH A FRIEND · TEAM HEART', 'HOLD BOTH HANDS WITH A FRIEND · BIG CIRCLE', 'TRY AN ENERGY BLAST WITH A FRIEND', `THIS COULD BE YOU · ${TITLE}`, `${GREATER.me} · ${TITLE}`, GREATER.team] : ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
+const TIPS = !FULL ? ['EVERYONE MOVE! FILL THE HYPE METER', 'HANDS TOGETHER, CHARGE… THEN PUSH!', 'MAKE A HEART OVER YOUR HEAD', 'JUMP 10 TIMES TO BURST YOUR BUBBLE', 'HOLD HANDS WITH A FRIEND · NICE TEAMWORK', 'JOIN HANDS UP HIGH WITH A FRIEND · TEAM HEART', 'HOLD BOTH HANDS WITH A FRIEND · BIG CIRCLE', 'TRY AN ENERGY BLAST WITH A FRIEND', `THIS COULD BE YOU · ${TITLE}`, `${GREATER.me} · ${TITLE}`, GREATER.team] : ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
 
 document.getElementById('mainT').textContent = TITLE;
 document.getElementById('subT').textContent = SUB;
@@ -490,7 +496,8 @@ function updateTracks(poses, t){
     if (used.has(di)) return;
     const pi = nextPersona(-1), taken = tracks.map(o => o.ai), free = ANIMALS.map((_, i) => i).filter(i => !taken.includes(i));
     const ai = free[Math.floor(Math.random() * free.length)] ?? Math.floor(Math.random() * ANIMALS.length);
-    const tr = { pi, ai, prev: -1, raw: d, pts: d.map(p => ({ ...p })), seen: t, born: t, switchT: t + 1.8, next: t + 1.8 + SWITCH_SEC,
+    const legend = LEGEND_N > 0 && !tracks.some(o => o.legend) && Math.random() < 1 / LEGEND_N ? pick(LEGENDS) : null;
+    const tr = { legend, pi, ai, prev: -1, raw: d, pts: d.map(p => ({ ...p })), seen: t, born: t, switchT: t + 1.8, next: t + 1.8 + SWITCH_SEC,
       body: makeBody(PUFFS), hist: { 15: [], 16: [] }, head: null, S: 1, flash: 0, collab: -9, charge: 0, aura: 0 };
     // new people are born from the host cloud if it is on screen
     if (host.alpha > .2) tr.body.forEach((p, i) => { const h = host.body[i % host.body.length]; p.x = h.x; p.y = h.y; });
@@ -515,7 +522,7 @@ function derive(tr, k){
   s.x += (g.x - s.x) * f; s.y += (g.y - s.y) * f; s.u += (g.u - s.u) * Math.min(1, .03 * k); s.a += (g.a - s.a) * Math.min(1, .05 * k);
   tr.head = s;
 }
-const personHue = (tr, t) => PERSONAS[tr.pi].hue + Math.sin(t * .4 + tr.born) * 25;
+const personHue = (tr, t) => tr.legend ? 44 + Math.sin(t * 1.6 + tr.born) * 8 : PERSONAS[tr.pi].hue + Math.sin(t * .4 + tr.born) * 25;
 
 // cloud spirit animals: soft cloud ears / horns on each person's head (stays the same all visit)
 // parts are [x0, y0, x1, y1, r0, r1] in head units, mirrored left/right
@@ -597,14 +604,23 @@ function renderCrispPerson(tr, t, k){
     if (showLabels) label(LH(tr, h), 'SCANNING YOUR DESIGN DNA' + '.'.repeat(1 + (t * 3 | 0) % 3), '', 1, false, 0);
     return;
   }
-  if (!tr.revealed) { tr.revealed = true; sfx('reveal'); say(`You're a future ${per.name.split(' ').map(w => w.length <= 2 ? w : w[0] + w.slice(1).toLowerCase()).join(' ')}!`, 0); }
+  const title = tr.legend || per.name, nice = title.split(' ').map(w => w.length <= 2 ? w : w[0] + w.slice(1).toLowerCase()).join(' ');
+  if (!tr.revealed) { tr.revealed = true;
+    if (tr.legend) { // rare golden reveal
+      sfx('legend'); say(`Whoa! Legendary! You're a future ${nice}!`, 0); hypeAdd(.08); flashA = Math.max(flashA, .35); shake = Math.max(shake, 10);
+      pop('LEGENDARY!', h.x, h.y + h.u * 1.6, 45, `ONLY 1 IN ${LEGEND_N} · FUTURE ${tr.legend}`);
+      blasts.push({ type: 'ring', x: h.x, y: h.y, t0: t, hue: 45, S: tr.S, dur: 1.2 });
+      for (let n = 0; n < 70; n++) { const a = rnd(0, TAU), v = rnd(10, 40); addBit(n % 3 ? 'star' : 'spark', h.x, h.y, 45 + rnd(-10, 10), tr.S * rnd(.8, 1.5), Math.cos(a) * v, Math.sin(a) * v - 10); }
+    } else { sfx('reveal'); say(`You're a future ${nice}!`, 0); } }
+  // legends shimmer: gold dust rising off the whole body
+  if (tr.legend && Math.random() < .6 * k) { const [a, b] = pick(BONES); if (P[a].v > .5 && P[b].v > .5) { const r = Math.random(); addBit('star', P[a].x + (P[b].x - P[a].x) * r, P[a].y + (P[b].y - P[a].y) * r, 45, tr.S * .8, 0, -12); } }
   // icon (cross-fade with the previous one during a switch)
   const fade = clamp(age / .8, 0, 1);
   if (tr.prev >= 0 && fade < 1) drawIcon(PERSONAS[tr.prev].icon, h, hue, t, 1 - fade);
   drawIcon(per.icon, h, hue, t, fade);
   if (showLabels) {
     const big = clamp(1 - (age - 2.6) / .8, 0, 1); // big reveal for ~3 s, then settles into a small label
-    label(LH(tr, h), per.name, big > 0 ? 'YOU ARE A FUTURE' : 'FUTURE', fade, true, big);
+    label(LH(tr, h), title, tr.legend ? (big > 0 ? '★ LEGENDARY ★  YOU ARE A FUTURE' : '★ LEGENDARY ★') : big > 0 ? 'YOU ARE A FUTURE' : 'FUTURE', fade, true, big, !!tr.legend);
   }
   const together = gestures(tr, t, k, DT);
   chargeCrisp(tr, t); heartProgress(tr, t);
@@ -626,16 +642,16 @@ function spreadLabels(k){
   const lo = Math.min(...xs), hi = Math.max(...xs), sh = lo < gap * .45 ? gap * .45 - lo : hi > W - gap * .45 ? W - gap * .45 - hi : 0;
   list.forEach((tr, i) => { const x = xs[i] + sh; tr.lxs = tr.lxs == null ? x : tr.lxs + (x - tr.lxs) * Math.min(1, .15 * k); });
 }
-function label(h, main, small, alpha, glow, big){
+function label(h, main, small, alpha, glow, big, gold){
   let fs = clamp(h.u * (.17 + big * .17), 12, 22 + big * 30); const up = h.u * (1.95 + big * .25);
   ctx.font = `400 ${fs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .3}px`;
   const maxW = W / Math.max(1, tracks.length) * .88, mw = ctx.measureText(main).width;
   if (mw > maxW) fs *= maxW / mw;
   const x = Math.round(h.x), y = Math.round(Math.max((showText && running ? HUD_H() * 1.22 : 0) + fs * 1.9, h.y - up));
-  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = gold ? '#ffd970' : '#fff';
   if (small) { ctx.globalAlpha = alpha * .65; ctx.font = `300 ${fs * .45 | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .25}px`; ctx.fillText(small, x + fs * .12, y - fs * 1.05); }
   ctx.globalAlpha = alpha * (big ? 1 : .8); ctx.font = `${big ? 400 : 300} ${fs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .3}px`;
-  if (glow && big) { ctx.shadowColor = 'rgba(255,255,255,.8)'; ctx.shadowBlur = fs * .6; }
+  if (glow && (big || gold)) { ctx.shadowColor = gold ? 'rgba(255,190,60,.95)' : 'rgba(255,255,255,.8)'; ctx.shadowBlur = fs * (gold ? .8 : .6); }
   ctx.fillText(main, x + fs * .15, y); ctx.shadowBlur = 0; ctx.letterSpacing = '0px'; ctx.globalAlpha = 1;
 }
 
@@ -720,6 +736,7 @@ function gestures(tr, t, k, dt){
     }
     tr.lp[i] = { x: w.x, y: w.y };
   }
+  tr.moveE = (tr.moveE || 0) + (midSp - (tr.moveE || 0)) * .1;
   // energy blast — works facing the camera AND side-on: body size from the torso (shoulders overlap when you turn),
   // and a half-hidden far hand still counts (its position is fine even when the model is unsure about it)
   const mid = (a, b) => ({ x: (P[a].x + P[b].x) / 2, y: (P[a].y + P[b].y) / 2 });
@@ -961,6 +978,10 @@ function sfx(name, arg){
   const now = AU.ac.currentTime;
   switch (name) {
     case 'chime': tone(mtof(arg), 1.4, 'sine', .07); tone(mtof(arg + 12), .8, 'triangle', .02); break;
+    case 'legend': [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => tone(mtof(67 + s), 2.6, 'triangle', .09, i * .07)); [0, 7, 12].forEach(s => tone(mtof(55 + s), 3, 'sine', .08, .5));
+      noiseHit(1.6, 3000, 11000, .08, 'highpass'); break;
+    case 'hype': [0, 4, 7, 12, 16, 19, 24, 28].forEach((s, i) => tone(mtof(60 + s), 2.2, 'triangle', .08, i * .06)); [0, 4, 7].forEach(s => tone(mtof(48 + s), 3.5, 'sine', .1, .45));
+      noiseHit(.5, 200, 60, .5, 'lowpass'); noiseHit(2, 4000, 12000, .07, 'highpass'); break;
     case 'reveal': [0, 4, 7, 12, 16].forEach((s, i) => tone(mtof(72 + s), 2.4, 'sine', .11, i * .08)); noiseHit(1, 1500, 9000, .05, 'highpass'); break;
     case 'switch': noiseHit(.7, 300, 5000, .12); [0, 7, 12].forEach((s, i) => tone(mtof(67 + s), 1.6, 'triangle', .07, .12 + i * .06)); break;
     case 'blast': { noiseHit(1.6, 4000, 150, .55, 'lowpass'); const o = tone(140, 1.4, 'sine', .7); o && o.frequency.exponentialRampToValueAtTime(30, now + 1.2);
@@ -1434,7 +1455,57 @@ function drawGallery(t){
 // =====================================================================================
 const hudHits = {};
 let hudPage = 0, hudPageT = 0;
-const hudHit = id => hudHits[id] = performance.now() / 1000;
+const HYPE_GAIN = { jump: .035, blast: .1, heart: .1, shake: .14, circle: .14, teamheart: .14, highfive: .08 };
+const hudHit = id => { hudHits[id] = performance.now() / 1000; if (HYPE_GAIN[id]) hypeAdd(HYPE_GAIN[id]); };
+// ---- HYPE METER ----
+const hype = { v: 0, shown: 0, fullT: -99, a: 0 };
+function hypeAdd(x){ if (HYPE && performance.now() / 1000 - hype.fullT > 6) hype.v = Math.min(1, hype.v + x); }
+function hypeStep(t, dt){
+  if (!HYPE) return;
+  const busy = t - hype.fullT < 6;
+  if (!busy && tracks.length) {
+    let e = 0; for (const tr of tracks.slice(0, 4)) e += clamp((tr.moveE || 0) / .05, 0, 1);   // each person's hand movement, max 4 people
+    hype.v = Math.min(1, hype.v + e * dt / HYPE_SEC);
+    if (e < .2) hype.v = Math.max(0, hype.v - dt * .02);   // stand still and it slowly drains
+  }
+  if (!tracks.length) hype.v = Math.max(0, hype.v - dt * .05);
+  if (hype.v >= 1 && !busy) hypeFinale(t);
+  hype.shown += (hype.v - hype.shown) * Math.min(1, dt * 6);
+  hype.a += ((tracks.length && game.state === 'idle' && showText ? 1 : 0) - hype.a) * Math.min(1, dt * 3);
+}
+function hypeFinale(t){
+  hype.fullT = t; hype.v = 0; sfx('hype'); flashA = Math.max(flashA, .4); shake = Math.max(shake, 12);
+  pop('HYPE MAX!', W / 2, H * .42, 30, GREATER.team);
+  // fireworks all over the screen
+  for (let f = 0; f < 7; f++) { const x = W * rnd(.12, .88), y = H * rnd(.2, .6), hue = rnd(0, 360);
+    blasts.push({ type: 'ring', x, y, t0: t, hue, S: 1.4, dur: .9 + f * .08 });
+    for (let n = 0; n < 30; n++) { const a = rnd(0, TAU), v = rnd(15, 45); addBit(n % 2 ? 'star' : 'spark', x, y, hue + rnd(-20, 20), rnd(1, 1.8), Math.cos(a) * v, Math.sin(a) * v); } }
+  for (const tr of tracks) if (tr.head) lovePulse(tr.head.x, tr.head.y);
+}
+function drawHype(t){
+  if (!HYPE || hype.a < .02) return;
+  const hh = Math.min(H * .42, 420), w = clamp(W * .009, 10, 18), x = W - w * 4, y0 = H / 2 - hh / 2, v = hype.shown, since = t - hype.fullT;
+  const near = v > .8 ? (Math.sin(t * 10) * .5 + .5) * (v - .8) * 5 : 0, a = hype.a;
+  ctx.save(); ctx.globalAlpha = a;
+  // tube
+  ctx.fillStyle = 'rgba(10,8,28,.55)'; ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y0, w, hh, w / 2); ctx.fill(); ctx.stroke();
+  // fill: pink → orange → gold, glowing
+  if (v > .005) { const fh = hh * v, g = ctx.createLinearGradient(0, y0 + hh, 0, y0);
+    g.addColorStop(0, '#ff4fa3'); g.addColorStop(.55, '#ff9a3c'); g.addColorStop(1, '#ffe66b');
+    ctx.shadowColor = '#ff9a3c'; ctx.shadowBlur = w * (1.2 + near * 2); ctx.fillStyle = g;
+    ctx.beginPath(); ctx.roundRect(x - w / 2 + 2, y0 + hh - fh + 2, w - 4, Math.max(0, fh - 4), (w - 4) / 2); ctx.fill(); ctx.shadowBlur = 0;
+    if (Math.random() < .3 + v) addBit('spark', x + rnd(-w, w) * .4, y0 + hh - fh, 30 + v * 20, .8, rnd(-4, 4), -rnd(4, 14)); }
+  // finale: the empty tube flashes gold for a moment
+  if (since < 1.2) { ctx.globalAlpha = a * (1 - since / 1.2); ctx.fillStyle = '#ffe66b'; ctx.beginPath(); ctx.roundRect(x - w / 2, y0, w, hh, w / 2); ctx.fill(); ctx.globalAlpha = a; }
+  // label
+  const fs = clamp(W * .011, 12, 20); ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `600 ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .35}px`; ctx.globalAlpha = a * (.75 + near * .25);
+  ctx.fillText('HYPE', x + fs * .17, y0 - fs * 1.6);
+  ctx.font = `300 ${fs * .8}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .2}px`; ctx.globalAlpha = a * .6;
+  ctx.fillText(v > .8 ? 'ALMOST!' : 'MOVE!', x + fs * .08, y0 + hh + fs * 1.6);
+  ctx.restore(); ctx.letterSpacing = '0px';
+}
 const HUD_H = () => clamp(H * .16, 96, 190);
 function drawPicto(id, x, y, s){
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineWidth = 1.7 / s; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath();
@@ -1833,6 +1904,8 @@ function frame(now){
     ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(.42, flashA * .8); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; flashA = Math.max(0, flashA - .03 * k); }
   if (introA > 0) { ctx.globalAlpha = introA; ctx.fillStyle = '#03020a'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; introA = Math.max(0, introA - .02 * k); }
+  hypeStep(t, dt);
+  drawHype(t);
   drawPops(t);
   if (game.state === 'idle') drawHUD(t); else drawGameHUD(t);
   drawJumpNums(t);

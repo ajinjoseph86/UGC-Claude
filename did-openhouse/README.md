@@ -41,6 +41,12 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
   and crossed arms don't count. `node tools/heart-test.js` re-runs the detector tests (`?hearthold=0.4` makes it quicker).
 - **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
   bursts with confetti, "BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
+- **Legendary (rare):** about 1 in 15 new people get a golden **LEGENDARY** title instead (Creative Director, Art Director,
+  Design Visionary or Design Legend), with a gold cloud, rising gold stars, a fanfare and the voice saying "Whoa! Legendary!".
+  Only one legend can be on screen at a time. `?legend=10` makes it 1 in 10, `?legend=0` turns it off.
+- **Hype Meter:** a glowing bar on the right fills as everyone moves (each move adds a boost, team moves the most). When it's
+  full: fireworks across the screen, a pink pulse and "HYPE MAX! TOGETHER, WE ACHIEVE GREATER". One person dancing fills it in
+  about 20 seconds, a group much faster. `?hypetime=30` makes it slower, `?hype=0` turns it off.
 - **Jump music:** as soon as anyone starts jumping, a bouncy little band kicks in (drums, bass, chords and a catchy
   melody, all generated live). It keeps playing while anyone keeps jumping and fades out a few seconds after they stop.
   Each jump's "bloop" plays a note from the current chord, so jumping plays along with the song. Press **B** to turn it off.
@@ -55,7 +61,7 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 - **Greater Me:** the host and tips use "DISCOVER A GREATER ME" and "TOGETHER, WE ACHIEVE GREATER". Edit the `GREATER`
   list near the top of `index.html` to match RP's exact wording.
 - With 3 or more people, every person gets fewer cloud puffs and sparkles, so the screen stays clean.
-- **Voice:** only the job title is spoken ("You're a future UI Designer!"). Every other move just shows on screen.
+- **Voice:** only the job title is spoken ("You're a future UI Designer!", or "Whoa! Legendary!…" for a legend). Every other move just shows on screen.
 
 The voice uses the laptop's built-in offline speech, so no internet is needed. Press **V** to turn the voice off.
 For everything else (power up, shockwave, air draw, paint splash, frame it, collab and the DESIGN DASH race game),
