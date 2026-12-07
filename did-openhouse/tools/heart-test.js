@@ -22,12 +22,16 @@ const POSES = {
   'clap overhead':            { want: false, e: [[-.4, -.8], [.4, -.8]],      w: [[-.05, -1.55], [.05, -1.55]] },
   'Y stretch':                { want: false, e: [[-.9, -.55], [.9, -.55]],    w: [[-1.3, -1.1], [1.3, -1.1]] },
   'arms crossed overhead':    { want: false, e: [[-.6, -.8], [.6, -.8]],      w: [[.15, -1.4], [-.15, -1.4]] },
-  'hands on head':            { want: false, e: [[-1.0, -.45], [1.0, -.45]],  w: [[-.15, -.9], [.15, -.9]] },
-  'hands behind head':        { want: false, e: [[-1.05, -.6], [1.05, -.6]],  w: [[-.12, -.8], [.12, -.8]] },
+  'heart (hands on head)':    { want: true,  e: [[-1.0, -.45], [1.0, -.45]],  w: [[-.15, -.9], [.15, -.9]] },
+  'heart (noisy tracking)':   { want: true,  e: [[-1.0, -.6], [1.0, -.6]],    w: [[-.1, -1.35], [.1, -1.35]], noisy: true },
+  'heart (elbows at shoulders)': { want: true, e: [[-1.15, -.1], [1.15, -.1]], w: [[-.12, -1.05], [.12, -1.05]] },
   'one arm up':               { want: false, e: [[-.55, -.75], [.6, .6]],     w: [[-.6, -1.45], [.65, 1.2]] },
   'energy blast charge':      { want: false, e: [[-.6, .55], [.6, .55]],      w: [[-.05, .45], [.05, .45]] },
   'arms down':                { want: false, e: [[-.6, .7], [.6, .7]],        w: [[-.65, 1.35], [.65, 1.35]] },
   'T pose':                   { want: false, e: [[-1.2, 0], [1.2, 0]],        w: [[-1.9, 0], [1.9, 0]] },
+  'hands on hips':           { want: false, e: [[-1.0, .5], [1.0, .5]],      w: [[-.45, 1.1], [.45, 1.1]] },
+  'arms folded':             { want: false, e: [[-.65, .6], [.65, .6]],      w: [[.3, .5], [-.3, .5]] },
+  'waving one hand high':    { want: false, e: [[-.9, -.5], [.6, .6]],       w: [[-1.0, -1.2], [.65, 1.2]] },
   'fixing hair (one hand)':   { want: false, e: [[-1.0, -.5], [.6, .6]],     w: [[-.2, -1.1], [.65, 1.2]] },
 };
 function frame(pose, vary, jitter){
@@ -47,7 +51,8 @@ function trial(pose, secs = 3, fps = 30){
   const vary = Array.from({ length: 4 }, () => [gauss() * .08, gauss() * .08]), tr = {}, S = [];
   let fired = null;
   for (let f = 0; f < secs * fps; f++) {
-    const t = f / fps, raw = frame(pose, vary, .035);
+    const t = f / fps, raw = frame(pose, vary, pose.noisy ? .07 : .035);
+    if (pose.noisy) raw.forEach((q, i) => { if ([13, 14, 15, 16].includes(i) && Math.random() < .1) q.v = .1; });
     raw.forEach((p, i) => { S[i] = S[i] ? { x: S[i].x + (p.x - S[i].x) * .6, y: S[i].y + (p.y - S[i].y) * .6, v: p.v } : { ...p }; });   // same smoothing as derive()
     const head = { x: (S[7].x + S[8].x) / 2, y: (S[7].y + S[8].y) / 2, u: dist(S[7], S[8]) * 1.12 };
     if (heartStep(tr, heartPose(S, head, Math.max(40, dist(S[11], S[12]))), t, 1 / fps) && fired == null) fired = t;

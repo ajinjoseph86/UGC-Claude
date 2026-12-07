@@ -36,17 +36,19 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 **Simple mode (default, best for a crowd):** just three super moves, each with a cute voice that says it out loud.
 - **Energy Blast:** hold both hands together in front of you (a glowing ball charges, and the voice says "Charging up…"),
   then push and a beam fires: "Kaboom!"
-- **Big Heart:** curve both arms over your head so your hands meet above your head, elbows out wide, and hold it for a moment.
-  The heart outline draws itself while you hold, then it bursts. Cheering, clapping overhead, stretching, crossed arms and
-  hands on your head don't count. `node tools/heart-test.js` re-runs the detector tests (`?hearthold=0.6` makes it quicker): a giant glowing heart and "Aww, love!"
+- **Big Heart:** curve both arms up so your hands meet on or above your head, elbows out to the sides, and hold for about
+  half a second. The heart outline draws itself while you hold, then it bursts. Cheering, clapping overhead, stretching
+  and crossed arms don't count. `node tools/heart-test.js` re-runs the detector tests (`?hearthold=0.4` makes it quicker).
 - **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
   bursts with confetti, "CONGRATS! BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
 - **Jump music:** as soon as anyone starts jumping, a bouncy little band kicks in (drums, bass, chords and a catchy
   melody, all generated live). It keeps playing while anyone keeps jumping and fades out a few seconds after they stop.
   Each jump's "bloop" plays a note from the current chord, so jumping plays along with the song. Press **B** to turn it off.
-- **Team moves (two people)**, shown on the top bar once two people have been playing for a couple of seconds:
+- **Team moves (two people)**, shown on the top bar (marked "NEEDS 2 PEOPLE") once two people have been playing for a couple of seconds:
   - **Teamwork:** hold hands with a friend. A bar fills over 3 seconds ("KEEP HOLDING HANDS…") with rising notes, then
     "NICE TEAMWORK!" and "TOGETHER, WE ACHIEVE GREATER" burst out. Let go early and the bar drains.
+  - **Team Heart:** two friends join hands up high (above both heads) and hold. A giant heart draws itself around
+    you both: "TEAM HEART!" and "TOGETHER, WE ACHIEVE GREATER".
   - **High Five:** hands meet up high. You get a burst and "HIGH FIVE!" on screen (no voice).
   - **Big Circle:** hold BOTH hands with a friend, either facing each other or side by side with one pair overhead.
     The bar fills while a ring draws itself around you both, then a spinning rainbow circle and "NICE TEAMWORK!" appear.

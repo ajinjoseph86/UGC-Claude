@@ -86,12 +86,13 @@ const MOVES = [
   { id: 'shake',    name: 'TEAMWORK',   how: 'HOLD HANDS WITH A FRIEND' },
   { id: 'highfive', name: 'HIGH FIVE',  how: 'HIGH-FIVE A FRIEND' },
   { id: 'circle',   name: 'BIG CIRCLE', how: 'HOLD BOTH HANDS' },
+  { id: 'teamheart', name: 'TEAM HEART', how: 'JOIN HANDS UP HIGH' },
 ];
 // the moves bar alternates between these two groups
 const GROUPS = FULL ? [
   { title: 'POWER MOVES',  ids: ['blast', 'power', 'shock', 'jump', 'switch'] },
   { title: 'DESIGN MOVES', ids: ['draw', 'splash', 'frame', 'heart', 'collab'] },
-] : [{ title: 'SUPER MOVES', ids: ['blast', 'heart', 'jump'] }, { title: 'TEAM MOVES', ids: ['shake', 'highfive', 'circle'] }];
+] : [{ title: 'SUPER MOVES', sub: '1 PERSON', ids: ['blast', 'heart', 'jump'] }, { title: 'TEAM MOVES', sub: 'NEEDS 2 PEOPLE', ids: ['shake', 'teamheart', 'circle', 'highfive'] }];
 // RP "Greater Me" lines (edit freely)
 const GREATER = { team: 'TOGETHER, WE ACHIEVE GREATER', me: 'DISCOVER A GREATER ME', burst: 'THAT\'S A GREATER YOU!' };
 // What the cloud host says while nobody is in front of the screen
@@ -107,7 +108,7 @@ const INVITES = [
   () => !FULL ? ['TRY AN ENERGY BLAST', 'HANDS TOGETHER… THEN PUSH!'] : REC.best ? [`TODAY'S FASTEST: ${REC.best}s`, `JUMP 3 TIMES · RACE TO ${TARGET} · BEAT IT!`] : ['JUMP 3 TIMES', 'TO PLAY DESIGN DASH'],
 ];
 // Rotating tips while people are playing
-const TIPS = !FULL ? ['HANDS TOGETHER, CHARGE… THEN PUSH!', 'MAKE A HEART OVER YOUR HEAD', 'JUMP 10 TIMES TO BURST YOUR BUBBLE', 'HOLD HANDS WITH A FRIEND · NICE TEAMWORK', 'HOLD BOTH HANDS WITH A FRIEND · BIG CIRCLE', 'TRY AN ENERGY BLAST WITH A FRIEND', `THIS COULD BE YOU · ${TITLE}`, `${GREATER.me} · ${TITLE}`, GREATER.team] : ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
+const TIPS = !FULL ? ['HANDS TOGETHER, CHARGE… THEN PUSH!', 'MAKE A HEART OVER YOUR HEAD', 'JUMP 10 TIMES TO BURST YOUR BUBBLE', 'HOLD HANDS WITH A FRIEND · NICE TEAMWORK', 'JOIN HANDS UP HIGH WITH A FRIEND · TEAM HEART', 'HOLD BOTH HANDS WITH A FRIEND · BIG CIRCLE', 'TRY AN ENERGY BLAST WITH A FRIEND', `THIS COULD BE YOU · ${TITLE}`, `${GREATER.me} · ${TITLE}`, GREATER.team] : ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
 
 document.getElementById('mainT').textContent = TITLE;
 document.getElementById('subT').textContent = SUB;
@@ -601,18 +602,19 @@ function pop(text, x, y, hue){ const t0 = performance.now() / 1000, n = pops.fil
 // The pose: arms curved over the head with the hands meeting ABOVE the head, elbows raised and bowed out wide.
 // Look-alikes that must NOT count: cheering (arms straight up), clapping overhead, stretching (Y), crossed arms,
 // hands resting on / behind the head, one arm up.
-const HEART_HOLD = +(URLP.get('hearthold') || .8);   // seconds the pose must be held
+const HEART_HOLD = +(URLP.get('hearthold') || .6);   // seconds the pose must be held
 function heartPose(P, head, sw){
-  const hand = i => P[i].v > .3 ? P[i] : P[i + 4].v > .3 ? P[i + 4] : null, L = hand(15), R = hand(16);
-  if (!L || !R || P[13].v < .3 || P[14].v < .3) return null;               // need both hands and both elbows
-  const top = head.y - head.u * .75;                                       // around the top of the head
-  if (L.y > top || R.y > top) return null;                                 // hands above the head
-  const hd = dist(L, R); if (hd > sw * .7) return null;                    // hands (nearly) touching
-  const es = Math.abs(P[13].x - P[14].x), sy = (P[11].y + P[12].y) / 2;
-  if (es < sw * 1.5 || es < Math.abs(L.x - R.x) + sw * 1.1) return null;   // elbows bowed out wide
-  if (P[13].y > sy - sw * .15 || P[14].y > sy - sw * .15) return null;    // elbows raised above the shoulders
+  // uses only shoulders, elbows and hands (the head estimate is too wobbly when arms are overhead)
+  const hand = i => P[i].v > .2 ? P[i] : P[i + 4].v > .2 ? P[i + 4] : null, L = hand(15), R = hand(16);
+  if (!L || !R || P[13].v < .2 || P[14].v < .2) return null;               // need both hands and both elbows
+  const sy = (P[11].y + P[12].y) / 2;
+  if (L.y > sy - sw * .6 || R.y > sy - sw * .6) return null;               // hands well above the shoulders (on or over the head)
+  const hd = dist(L, R); if (hd > sw * .8) return null;                    // hands (nearly) touching
+  const es = Math.abs(P[13].x - P[14].x);
+  if (es < sw * 1.4 || es < Math.abs(L.x - R.x) + sw * .8) return null;    // elbows bowed out wide (not a cheer / overhead clap)
+  if (P[13].y > sy + sw * .05 || P[14].y > sy + sw * .05) return null;    // elbows up at about shoulder height or higher
   const tips = L !== P[15] || R !== P[16];                                 // fingertips overlap a little in a real heart
-  if ((L.x - R.x) * Math.sign(P[13].x - P[14].x) < -sw * (tips ? .45 : .2)) return null; // arms crossed over, not a heart
+  if ((L.x - R.x) * Math.sign(P[13].x - P[14].x) < -sw * (tips ? .4 : .12)) return null; // arms crossed over, not a heart
   return { x: (L.x + R.x) / 2, y: (L.y + R.y) / 2 };
 }
 function heartStep(tr, hp, t, dt){                                         // true on the frame the heart fires
@@ -626,6 +628,9 @@ function heartStep(tr, hp, t, dt){                                         // tr
 function heartProgress(tr, t){
   if (!tr.heart || tr.hearted || !tr.heartAt) return;
   const p = clamp(tr.heart / HEART_HOLD, 0, 1), s = Math.max(40, dist(tr.pts[11], tr.pts[12])) * .55, x = tr.heartAt.x, y = tr.heartAt.y + s * .3;
+  heartOutline(x, y, s, p);
+}
+function heartOutline(x, y, s, p){   // a heart that draws itself: p = 0…1
   const L = s * 6.6;
   ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = ctx.lineJoin = 'round';
   ctx.strokeStyle = 'rgba(255,150,190,.25)'; ctx.lineWidth = 2; ctx.beginPath(); heartShape(ctx, x, y, s); ctx.stroke();
@@ -1373,6 +1378,9 @@ function drawPicto(id, x, y, s){
     case 'circle': head(-.17, -.26); ctx.moveTo(-.17, -.18); ctx.lineTo(-.17, .08); legs(-.17, .08); head(.17, -.26); ctx.moveTo(.17, -.18); ctx.lineTo(.17, .08); legs(.17, .08);
       ctx.moveTo(-.17, -.12); ctx.lineTo(0, -.02); ctx.lineTo(.17, -.12); ctx.moveTo(-.17, -.14); ctx.lineTo(-.06, -.44); ctx.moveTo(.17, -.14); ctx.lineTo(.06, -.44);
       ctx.moveTo(.47, -.1); ctx.arc(0, -.1, .47, 0, TAU); break;
+    case 'teamheart': head(-.22, -.26); ctx.moveTo(-.22, -.18); ctx.lineTo(-.22, .08); legs(-.22, .08); head(.22, -.26); ctx.moveTo(.22, -.18); ctx.lineTo(.22, .08); legs(.22, .08);
+      ctx.moveTo(-.22, -.14); ctx.quadraticCurveTo(-.2, -.5, 0, -.46); ctx.moveTo(.22, -.14); ctx.quadraticCurveTo(.2, -.5, 0, -.46);
+      ctx.moveTo(0, -.05); ctx.bezierCurveTo(-.14, -.15, -.1, -.28, 0, -.2); ctx.bezierCurveTo(.1, -.28, .14, -.15, 0, -.05); break;
     case 'highfive':
     case 'collab': head(-.28, -.36); ctx.moveTo(-.28, -.28); ctx.lineTo(-.28, .04); legs(-.28, .04); ctx.moveTo(-.28, -.2); ctx.lineTo(-.04, -.38);
       head(.28, -.36); ctx.moveTo(.28, -.28); ctx.lineTo(.28, .04); legs(.28, .04); ctx.moveTo(.28, -.2); ctx.lineTo(.04, -.38);
@@ -1394,7 +1402,8 @@ function drawHUD(t){
   const n = moves.length, hh = HUD_H(), cw = clamp(W * (FULL ? .09 : .13), 110, 260), x0 = W / 2 - cw * n / 2, ps = hh * .5, py = hh * .1 + ps * .5;
   const dim = (tracks.length ? 1 : .55) * fadeIn, hue = pal(0, t);
   { const fs = clamp(cw * .075, 9, 13); ctx.globalAlpha = .5 * dim; ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.font = `600 ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .35}px`; ctx.fillText(group.title, x0 - fs, py); }
+    ctx.font = `600 ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .35}px`; ctx.fillText(group.title, x0 - fs, py);
+    if (group.sub) { ctx.globalAlpha = .4 * dim; ctx.font = `400 ${fs * .85}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .25}px`; ctx.fillText(group.sub, x0 - fs, py + fs * 1.7); } }
   moves.forEach((m, i) => {
     const cx = x0 + cw * (i + .5), since = t - (hudHits[m.id] ?? -9), glow = clamp(1 - since / 1.6, 0, 1);
     const prog = m.id === 'blast' ? STATS.charge : m.id === 'power' ? STATS.aura : 0, lit = Math.max(glow, prog);
@@ -1417,7 +1426,8 @@ function drawHUD(t){
 //  big circle (two people join BOTH hands, e.g. one pair overhead, one pair low)
 // =====================================================================================
 const duos = {};
-const HOLD = +URLP.get('hold') || 3;   // seconds two people must hold hands to fill the teamwork bar
+const HOLD = +URLP.get('hold') || 3;
+const TEAM_HEART_HOLD = 1.2;   // seconds two people hold hands up high for the team heart   // seconds two people must hold hands to fill the teamwork bar
 function teamMoves(t, k, dt){
   for (const key in duos) if (t - duos[key].last > 2) delete duos[key];
   for (let i = 0; i < tracks.length; i++) for (let j = i + 1; j < tracks.length; j++) {
@@ -1458,6 +1468,21 @@ function teamMoves(t, k, dt){
     if (d.circle > .05 && d.r) drawCircle(d, t, sw);
     if (two && !d.on) { holdTicks(d, 'cTick', d.circle); drawHoldBar(barX, barY, barW, d.circle / HOLD, hue, 'HOLD BOTH HANDS…'); }
     if (two) { d.shake = 0; d.held = false; continue; }
+    // TEAM HEART: two people join hands up high (above both heads) and hold → a giant heart around them both
+    const high = one && one.y < Math.min(A.head.y, B.head.y);
+    d.th = high ? (d.th || 0) + dt : Math.max(0, (d.th || 0) - dt * 2);
+    if (!d.th) d.thDone = false;
+    if (high && !d.thDone) {
+      const s = Math.max(sw * 1.2, Math.abs(A.head.x - B.head.x) * .8), cx = one.x, cy = (one.y + shY) / 2 + sw * .35;
+      if (d.th > .25) heartOutline(cx, cy, s, clamp((d.th - .25) / (TEAM_HEART_HOLD - .25), 0, 1));
+      if (d.th >= TEAM_HEART_HOLD) {
+        d.thDone = true; hudHit('teamheart'); sfx('heart'); flashA = Math.max(flashA, .25); shake = Math.max(shake, 8);
+        blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S: sw / 100, size: s, dur: 2.6 });
+        for (let n = 0; n < 60; n++) { const a = rnd(0, TAU); addBit('heart', cx + Math.cos(a) * s * .7, cy + Math.sin(a) * s * .7, 330 + rnd(-25, 25), sw / 80, Math.cos(a) * 25, Math.sin(a) * 25 - 10); }
+        pop('TEAM HEART!', cx, Math.max(HUD_H() + 40, cy - s * .2), 340); pop(GREATER.team, cx, Math.max(HUD_H() + 40, cy - s * .2), 340);
+        say(pick(['Aww, team love!', 'So much love!', 'Together, we achieve greater!']), 3);
+      }
+    }
     // HIGH FIVE (hands meet up high) — display only
     if (one && one.y < shY - sw * .25) {
       if (t - d.fiveT > 2) {
@@ -1730,7 +1755,7 @@ function demoPeople(t){
       const dp = (t % 30) - 16, mx = .5 + (k ? .006 : -.006);
       const IN = (x, y) => { if (!k) { wL = { x, y }; eL = { x: (sL.x + x) / 2, y: (sL.y + y) / 2 + .03 }; } else { wR = { x, y }; eR = { x: (sR.x + x) / 2, y: (sR.y + y) / 2 + .03 }; } };
       const OUT = (x, y) => { if (!k) { wR = { x, y }; eR = { x: sR.x - .03, y: .3 }; } else { wL = { x, y }; eL = { x: sL.x + .03, y: .3 }; } };
-      if (dp > .5 && dp < 4) IN(mx, .6); else if (dp > 4.3 && dp < 4.7) IN(mx, .24); else if (dp > 4.8 && dp < 8) { IN(mx, .64); OUT(mx, .14); }
+      if (dp > .5 && dp < 4) IN(mx, .6); else if (dp > 4.1 && dp < 5.7) IN(mx, .18); else if (dp > 5.9 && dp < 8) { IN(mx, .64); OUT(mx, .14); }
     }
     set(13, eL.x, eL.y); set(14, eR.x, eR.y); set(15, wL.x, wL.y); set(16, wR.x, wR.y);
     const hL = { x: x0 + .045, y: .67 }, hR = { x: x0 - .045, y: .67 }; set(23, hL.x, hL.y); set(24, hR.x, hR.y);
