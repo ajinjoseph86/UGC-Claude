@@ -177,6 +177,33 @@ function makeBody(n, headShare = .2){
     bi: Math.random() * BONES.length | 0, r: Math.random(), off: Math.random() + Math.random() - 1, ang: rnd(0, TAU), rad: Math.sqrt(Math.random()),
     ph: rnd(0, TAU), size: rnd(.6, 1.5), ho: rnd(-35, 35) }));
 }
+// PINK LOVE PULSE: when a heart fires, a ring sweeps out across the whole screen and every cloud puff, wisp of smoke
+// and sparkle it passes over glows pink for a moment
+const lovePulses = [];
+let pulseNow = 0;
+const lovePulse = (x, y) => lovePulses.push({ x, y, t0: performance.now() / 1000 });
+function pulseAt(x, y){                     // 0…1: how strongly a pulse is passing over this point right now
+  let s = 0;
+  for (const p of lovePulses) {
+    const age = Math.max(0, pulseNow - p.t0), M = Math.max(W, H), R = age * M * .5, band = M * .2;
+    const d = Math.abs(Math.hypot(x - p.x, y - p.y) - R);
+    if (d < band) s = Math.max(s, Math.sqrt(1 - d / band) * clamp(2.2 - age * .75, 0, 1));
+  }
+  return s;
+}
+const pinkHue = (h, s) => s ? h + (((((340 - h) % 360) + 540) % 360) - 180) * s : h;   // turn towards pink the short way round
+function drawLovePulses(t){
+  pulseNow = t;
+  for (let i = lovePulses.length - 1; i >= 0; i--) if (t - lovePulses[i].t0 > 3) lovePulses.splice(i, 1);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const p of lovePulses) {
+    const age = Math.max(0, t - p.t0), M = Math.max(W, H), R = age * M * .5, f = clamp(2.2 - age * .75, 0, 1);
+    for (const [w, a] of [[M * .16, .07], [M * .06, .12], [M * .02, .2], [3, .5]]) {
+      ctx.strokeStyle = hsl(335, 100, 75, a * f); ctx.lineWidth = w; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 function stepBody(body, P, head, S, hue, alpha, k, t, stiff = .05, hueSpread = 1){
   cctx.globalCompositeOperation = 'lighter';
   const lim = Math.ceil(body.length * crowdK());
@@ -193,7 +220,8 @@ function stepBody(body, P, head, S, hue, alpha, k, t, stiff = .05, hueSpread = 1
     d.vx = d.vx * .9 + (tx - d.x) * stiff * k; d.vy = d.vy * .9 + (ty - d.y) * stiff * k;
     d.x += d.vx * k; d.y += d.vy * k;
     const r = d.size * 17 * S;
-    cctx.globalAlpha = .075 * alpha; cctx.drawImage(puff(hue + d.ho * hueSpread), d.x - r, d.y - r, r * 2, r * 2);
+    const ps = lovePulses.length ? pulseAt(d.x, d.y) : 0;
+    cctx.globalAlpha = .075 * alpha * (1 + ps * 3); cctx.drawImage(puff(pinkHue(hue + d.ho * hueSpread, ps)), d.x - r, d.y - r, r * 2, r * 2);
   }
   cctx.globalAlpha = 1;
 }
@@ -214,7 +242,8 @@ function stepSmoke(k){
     const s = smoke[i]; s.life -= s.decay * k;
     if (s.life <= 0) { smoke.splice(i, 1); continue; }
     s.x += s.vx * k; s.y += s.vy * k; s.vx *= .98; s.vy = s.vy * .98 - .01 * k; s.r *= 1 + .006 * k;
-    cctx.globalAlpha = s.life * .09; cctx.drawImage(puff(s.hue), s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
+    const ps = lovePulses.length ? pulseAt(s.x, s.y) : 0;
+    cctx.globalAlpha = s.life * .09 * (1 + ps * 2.5); cctx.drawImage(puff(pinkHue(s.hue, ps)), s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
   }
   cctx.globalAlpha = 1;
 }
@@ -245,11 +274,12 @@ function drawBits(k, t){
     const b = bits[i]; b.life -= b.decay * k;
     if (b.life <= 0) { bits[i] = bits[bits.length - 1]; bits.pop(); continue; }
     b.x += b.vx * k; b.y += b.vy * k; b.vx *= .97; b.vy = b.vy * .97 - .01 * k; b.rot += b.vr * k;
-    const a = Math.min(1, b.life * 1.5), s = b.size;
-    ctx.globalAlpha = a; ctx.strokeStyle = ctx.fillStyle = hsl(b.hue, 85, 80); ctx.lineWidth = 1.3;
+    const ps = lovePulses.length ? pulseAt(b.x, b.y) : 0, bh = pinkHue(b.hue, ps);
+    const a = Math.min(1, b.life * 1.5), s = b.size * (1 + ps * .6);
+    ctx.globalAlpha = a; ctx.strokeStyle = ctx.fillStyle = hsl(bh, 85, 80); ctx.lineWidth = 1.3;
     switch (b.kind) {
-      case 'spark': ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(spark(b.hue), b.x - s, b.y - s, s * 2, s * 2); ctx.globalCompositeOperation = 'source-over'; break;
-      case 'pixel': ctx.fillStyle = hsl(b.hue + (b.ch.charCodeAt(0) % 3) * 120, 85, 70); ctx.fillRect(b.x - s / 2, b.y - s / 2, s, s); break;
+      case 'spark': ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(spark(bh), b.x - s, b.y - s, s * 2, s * 2); ctx.globalCompositeOperation = 'source-over'; break;
+      case 'pixel': ctx.fillStyle = hsl(bh + (b.ch.charCodeAt(0) % 3) * 120, 85, 70); ctx.fillRect(b.x - s / 2, b.y - s / 2, s, s); break;
       case 'letter': ctx.font = `italic 600 ${s * 2.4 | 0}px Georgia,serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.ch, b.x, b.y); break;
       case 'wire': ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot); ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * .87, s * .5); ctx.lineTo(-s * .87, s * .5); ctx.closePath(); ctx.stroke(); ctx.restore(); break;
       case 'card': ctx.beginPath(); ctx.roundRect(b.x - s, b.y - s * .7, s * 2, s * 1.4, s * .3); ctx.stroke(); ctx.beginPath(); ctx.moveTo(b.x - s * .6, b.y); ctx.lineTo(b.x + s * .3, b.y); ctx.stroke(); break;
@@ -269,9 +299,9 @@ function drawBits(k, t){
         for (let i = 0; i < 6; i++) { const an = i * Math.PI / 3 + Math.PI / 6; i ? ctx.lineTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r) : ctx.moveTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r); }
         ctx.closePath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y + r); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + Math.cos(-Math.PI / 6 - Math.PI * 2 / 3) * r, b.y + Math.sin(-Math.PI / 6 - Math.PI * 2 / 3) * r);
         ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + Math.cos(-Math.PI / 6) * r, b.y + Math.sin(-Math.PI / 6) * r); ctx.stroke(); break; }
-      case 'bokeh': ctx.globalAlpha = a * .5; ctx.beginPath(); ctx.arc(b.x, b.y, s, 0, TAU); ctx.fillStyle = hsl(b.hue, 80, 75, .15); ctx.fill(); ctx.stroke(); break;
+      case 'bokeh': ctx.globalAlpha = a * .5; ctx.beginPath(); ctx.arc(b.x, b.y, s, 0, TAU); ctx.fillStyle = hsl(bh, 80, 75, .15); ctx.fill(); ctx.stroke(); break;
       case 'hex': ctx.beginPath(); for (let i = 0; i < 6; i++) { const an = b.rot + i * Math.PI / 3; i ? ctx.lineTo(b.x + Math.cos(an) * s * .7, b.y + Math.sin(an) * s * .7) : ctx.moveTo(b.x + Math.cos(an) * s * .7, b.y + Math.sin(an) * s * .7); } ctx.closePath(); ctx.stroke(); break;
-      case 'heart': ctx.fillStyle = hsl(b.hue, 90, 72); ctx.beginPath(); heartShape(ctx, b.x, b.y, s * .9); ctx.fill(); break;
+      case 'heart': ctx.fillStyle = hsl(bh, 90, 72); ctx.beginPath(); heartShape(ctx, b.x, b.y, s * .9); ctx.fill(); break;
       case 'star': ctx.beginPath(); for (let i = 0; i < 10; i++) { const an = b.rot + i * Math.PI / 5, r = i % 2 ? s * .35 : s * .8; i ? ctx.lineTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r) : ctx.moveTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r); } ctx.closePath(); ctx.fill(); break;
       case 'tile': ctx.beginPath(); ctx.moveTo(b.x, b.y - s * .5); ctx.lineTo(b.x + s, b.y); ctx.lineTo(b.x, b.y + s * .5); ctx.lineTo(b.x - s, b.y); ctx.closePath(); ctx.stroke(); break;
     }
@@ -670,7 +700,7 @@ function gestures(tr, t, k, dt){
   if (heartStep(tr, hp, t, dt)) {
     hudHit('heart'); sfx('heart'); flashA = Math.max(flashA, .15);
     const cx = tr.head.x, cy = (tr.head.y + hm.y) / 2;
-    blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S, size: sw * .9, dur: 2.2 });
+    blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S, size: sw * .9, dur: 2.2 }); lovePulse(cx, cy);
     for (let n = 0; n < 40; n++) { const a = rnd(0, TAU); addBit('heart', cx + Math.cos(a) * sw * .6, cy + Math.sin(a) * sw * .6, 330 + rnd(-25, 25), S * rnd(.8, 1.6), Math.cos(a) * 25, Math.sin(a) * 25 - 10); }
     pop('SPREAD THE LOVE!', tr.head.x, tr.head.y + tr.head.u * 1.6, 340); say(pick(['Aww, love!', 'Spread the love!', 'So much love!']), 2);
   }
@@ -1477,7 +1507,7 @@ function teamMoves(t, k, dt){
       if (d.th > .25) heartOutline(cx, cy, s, clamp((d.th - .25) / (TEAM_HEART_HOLD - .25), 0, 1));
       if (d.th >= TEAM_HEART_HOLD) {
         d.thDone = true; hudHit('teamheart'); sfx('heart'); flashA = Math.max(flashA, .25); shake = Math.max(shake, 8);
-        blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S: sw / 100, size: s, dur: 2.6 });
+        blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S: sw / 100, size: s, dur: 2.6 }); lovePulse(cx, cy);
         for (let n = 0; n < 60; n++) { const a = rnd(0, TAU); addBit('heart', cx + Math.cos(a) * s * .7, cy + Math.sin(a) * s * .7, 330 + rnd(-25, 25), sw / 80, Math.cos(a) * 25, Math.sin(a) * 25 - 10); }
         pop('TEAM HEART!', cx, Math.max(HUD_H() + 40, cy - s * .2), 340); pop(GREATER.team, cx, Math.max(HUD_H() + 40, cy - s * .2), 340);
         say(pick(['Aww, team love!', 'So much love!', 'Together, we achieve greater!']), 3);
@@ -1709,6 +1739,7 @@ function frame(now){
   if (FULL) collabs(t, k); else teamMoves(t, k, dt);
   drawBits(k, t);
   blastsCrisp(t);
+  drawLovePulses(t);
   drawSplats(t);
   drawStrokes(t);
   takeShot(t);
