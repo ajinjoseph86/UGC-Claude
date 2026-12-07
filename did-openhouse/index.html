@@ -5,748 +5,291 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Diploma in Design — Open House Mirror</title>
 <style>
-  html,body{margin:0;height:100%;background:#03020a;overflow:hidden;font-family:"Segoe UI",system-ui,-apple-system,sans-serif}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#eee}
   body.running{cursor:none}
-  #aurora{position:fixed;inset:-20%;filter:blur(60px);opacity:.55;
-    background:
-      radial-gradient(40% 35% at 20% 30%, #3b1d7a 0%, transparent 70%),
-      radial-gradient(35% 40% at 80% 60%, #0d4b6e 0%, transparent 70%),
-      radial-gradient(30% 30% at 55% 85%, #5a1550 0%, transparent 70%);
-    animation:drift 28s ease-in-out infinite alternate}
-  @keyframes drift{0%{transform:translate(0,0) rotate(0deg) scale(1)}50%{transform:translate(4%,-3%) rotate(8deg) scale(1.1)}100%{transform:translate(-4%,3%) rotate(-6deg) scale(1)}}
-  #video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);
-    filter:brightness(.55) saturate(.3) contrast(1.1) blur(1.5px);opacity:.28;mix-blend-mode:screen;transition:opacity .8s}
-  #video.hidden{opacity:0}
+  video{display:none}
   canvas{position:fixed;inset:0;width:100%;height:100%}
-  #start{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
-    color:#eef;text-align:center;background:radial-gradient(circle at 50% 45%,rgba(40,20,90,.55),rgba(0,0,0,.92) 70%)}
-  #start h1{margin:0;font-weight:200;font-size:clamp(28px,5vw,64px);letter-spacing:.35em;text-indent:.35em}
-  #start h2{margin:0;font-weight:300;font-size:clamp(13px,1.4vw,18px);letter-spacing:.6em;text-indent:.6em;opacity:.7}
-  #start .row{display:flex;gap:14px;margin-top:20px}
-  #start button{font:inherit;font-size:16px;letter-spacing:.25em;padding:14px 30px;border-radius:40px;cursor:pointer;color:#fff;
-    background:rgba(255,255,255,.06);border:1px solid rgba(200,190,255,.45);box-shadow:0 0 30px rgba(150,120,255,.25)}
-  #start button:hover{background:rgba(255,255,255,.14)}
-  #status{min-height:1.4em;font-size:14px;opacity:.8;letter-spacing:.1em}
-  #keys{position:absolute;bottom:22px;font-size:12px;opacity:.45;letter-spacing:.12em;line-height:1.8}
+  #start{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#000;text-align:center}
+  #start h1{margin:0;font-weight:200;font-size:clamp(26px,4.5vw,56px);letter-spacing:.35em;text-indent:.35em}
+  #start p{margin:0;font-weight:300;font-size:13px;letter-spacing:.5em;text-indent:.5em;opacity:.55}
+  #start .row{display:flex;gap:12px;margin-top:22px}
+  button{font:inherit;font-size:14px;letter-spacing:.3em;padding:12px 28px;border-radius:30px;cursor:pointer;color:#fff;background:none;border:1px solid rgba(255,255,255,.35)}
+  button:hover{border-color:#fff}
+  #status{min-height:1.4em;font-size:13px;opacity:.7}
+  #keys{position:absolute;bottom:20px;font-size:11px;opacity:.35;letter-spacing:.15em}
 </style>
 </head>
 <body>
-<div id="aurora"></div>
-<video id="video" class="hidden" playsinline muted></video>
-<canvas id="trail"></canvas>
-<canvas id="fx"></canvas>
-
+<video id="video" playsinline muted></video>
+<canvas id="cv"></canvas>
 <div id="start">
-  <h2 id="subT">OPEN HOUSE</h2>
+  <p id="subT">OPEN HOUSE</p>
   <h1 id="mainT">DIPLOMA IN DESIGN</h1>
-  <h2>STEP IN · BECOME SOMEONE ELSE</h2>
-  <div class="row">
-    <button id="go">START CAMERA</button>
-    <button id="demoBtn">DEMO</button>
-  </div>
+  <div class="row"><button id="go">START</button><button id="demoBtn">DEMO</button></div>
   <div id="status"></div>
-  <div id="keys">F fullscreen · V camera image · L labels · C next camera · N transform everyone now<br>D demo people · H hide text · P fps · Esc back to this screen</div>
+  <div id="keys">F fullscreen · N transform now · L labels · C next camera · D demo · P fps · Esc menu</div>
 </div>
-
 <script type="module">
-// ---------- settings (override with URL params, e.g. ?people=3&switch=8&face=0) ----------
+// ---- settings: URL options like index.html?people=3&switch=8 ----
 const Q = new URLSearchParams(location.search);
 const TITLE = (Q.get('title') || 'DIPLOMA IN DESIGN').toUpperCase();
 const SUB = (Q.get('sub') || 'OPEN HOUSE').toUpperCase();
-const MAX_PEOPLE = +Q.get('people') || 4;
-const USE_FACE = Q.get('face') !== '0';
-const SWITCH_SEC = +Q.get('switch') || 10;        // seconds before a person transforms
-const MOTE_COUNT = +Q.get('motes') || 1400;       // ambient particles that gather into bodies
-const POSE_MODEL = Q.get('model') === 'full' ? 'pose_landmarker_full' : 'pose_landmarker_lite';
-const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-const POSE_URL = `https://storage.googleapis.com/mediapipe-models/pose_landmarker/${POSE_MODEL}/float16/1/${POSE_MODEL}.task`;
-const FACE_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
-
+const MAX_PEOPLE = +Q.get('people') || 3;
+const SWITCH_SEC = +Q.get('switch') || 10;
+const DOTS = +Q.get('dots') || 260;          // light dots per person
+const DETECT_MS = 45;                         // run tracking ~20x per second, draw at full frame rate
+const LIB = './lib', MODEL = './models/pose_landmarker_lite.task';
 document.getElementById('mainT').textContent = TITLE;
 document.getElementById('subT').textContent = SUB;
 
-// ---------- canvas ----------
 const $ = s => document.querySelector(s);
-const video = $('#video'), trailCv = $('#trail'), fxCv = $('#fx');
-const tctx = trailCv.getContext('2d'), ctx = fxCv.getContext('2d');
-let W = 0, H = 0;
-function resize(){
-  const dpr = Math.min(devicePixelRatio || 1, 1.5);
-  W = innerWidth; H = innerHeight;
-  for (const [cv, c] of [[trailCv, tctx], [fxCv, ctx]]) {
-    cv.width = W * dpr | 0; cv.height = H * dpr | 0; c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-}
+const video = $('#video'), cv = $('#cv'), ctx = cv.getContext('2d', { alpha: false });
+let W, H;
+function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
 addEventListener('resize', resize); resize();
 
-// ---------- helpers ----------
-const TAU = Math.PI * 2;
-const rnd = (a, b) => a + Math.random() * (b - a);
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const H360 = h => ((h % 360) + 360) % 360;
-const hsl = (h, s, l, a = 1) => `hsla(${H360(h) | 0},${s}%,${l}%,${a})`;
+const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const hsl = (h, s, l, a = 1) => `hsla(${((h % 360) + 360) % 360 | 0},${s}%,${l}%,${a})`;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-const pick = a => a[Math.random() * a.length | 0];
-const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-// soft glow sprite cache (one per 10° of hue)
-const SPR = {};
-function sprite(h){
-  const b = Math.round(H360(h) / 10) % 36;
-  if (SPR[b]) return SPR[b];
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,255,255,1)');
-  gr.addColorStop(.18, `hsla(${b * 10},100%,82%,.85)`);
-  gr.addColorStop(.45, `hsla(${b * 10},100%,65%,.28)`);
-  gr.addColorStop(1, `hsla(${b * 10},100%,60%,0)`);
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  return SPR[b] = c;
-}
-
-// ---------- identities ----------
-// acc = what is drawn on the head, fx = particle element, top = label height (head widths)
+// ---- identities: one thin line-drawn head-piece each ----
 const PERSONAS = [
-  { name: 'THE GAMER',    acc: 'headset',  fx: 'pixel',   hue: 190, speed: 40, top: 1.0,  em: [[-.68, .05], [.68, .05]] },
-  { name: 'ROYALTY',      acc: 'crown',    fx: 'spark',   hue: 45,  speed: 10, top: 1.35, em: [[-.55, -1.12], [0, -1.25], [.55, -1.12]] },
-  { name: 'THE WIZARD',   acc: 'wizard',   fx: 'orbit',   hue: 270, speed: 18, top: 1.9,  em: [[.35, -1.85]] },
-  { name: 'THE ANGEL',    acc: 'halo',     fx: 'feather', hue: 200, speed: 12, top: 1.3,  wings: 'angel', em: () => { const a = rnd(0, TAU); return [Math.cos(a) * .5, -1.08 + Math.sin(a) * .13]; } },
-  { name: 'THE HACKER',   acc: 'visor',    fx: 'code',    hue: 135, speed: 14, top: 1.05, em: () => [rnd(-.6, .6), .06] },
-  { name: 'INFERNO',      acc: 'horns',    fx: 'fire',    hue: 15,  speed: 8,  top: 1.45, em: [[-.62, -1.38], [.62, -1.38]] },
-  { name: 'NEKO',         acc: 'cat',      fx: 'heart',   hue: 320, speed: 20, top: 1.25, em: [[-.55, -1.18], [.55, -1.18]] },
-  { name: 'STARGAZER',    acc: 'helmet',   fx: 'star',    hue: 225, speed: 16, top: 1.15, em: () => { const a = rnd(0, TAU); return [Math.cos(a), -.05 + Math.sin(a)]; } },
-  { name: 'FROST',        acc: 'ice',      fx: 'snow',    hue: 185, speed: 10, top: 1.4,  em: () => [rnd(-.5, .5), -1.1] },
-  { name: 'THE FAIRY',    acc: 'antennae', fx: 'bubble',  hue: 100, speed: 25, top: 1.55, wings: 'fairy', em: [[-.5, -1.45], [.5, -1.45]] },
+  { name: 'THE GAMER', acc: 'headset', hue: 190 }, { name: 'ROYALTY', acc: 'crown', hue: 45 },
+  { name: 'THE WIZARD', acc: 'wizard', hue: 270 }, { name: 'THE ANGEL', acc: 'halo', hue: 200 },
+  { name: 'THE HACKER', acc: 'visor', hue: 135 },  { name: 'INFERNO', acc: 'horns', hue: 10 },
+  { name: 'NEKO', acc: 'cat', hue: 320 },          { name: 'STARGAZER', acc: 'helmet', hue: 225 },
+  { name: 'THE FAIRY', acc: 'antennae', hue: 100 },
 ];
-const emitPoint = per => typeof per.em === 'function' ? per.em() : pick(per.em);
-
-// ---------- particles (effects) ----------
-const parts = []; const MAXP = 4000;
-const GLYPHS = 'アイウエオカキクケコサシスセソ01<>/{}#';
-function addP(p){ if (parts.length < MAXP) parts.push(p); else parts[Math.random() * MAXP | 0] = p; }
-function spawn(kind, x, y, hue, S, vx = 0, vy = 0){
-  const a = Math.random() * TAU;
-  const p = { kind, x, y, vx: vx * .25, vy: vy * .25, hue: hue + rnd(-25, 25), life: 1, decay: .012, size: 8 * S, rot: rnd(0, TAU), vr: rnd(-.08, .08), ch: '' };
-  let sp;
-  switch (kind) {
-    case 'dust':    sp = rnd(.1, .8); p.vx += Math.cos(a) * sp; p.vy += Math.sin(a) * sp; p.size = rnd(4, 10) * S; p.decay = rnd(.008, .018); break;
-    case 'pixel':   sp = rnd(.4, 2.2); p.vx += Math.cos(a) * sp; p.vy += Math.sin(a) * sp; p.size = rnd(3, 9) * S; p.decay = rnd(.008, .016); p.hue = hue + (Math.random() * 3 | 0) * 120; break;
-    case 'spark':   sp = rnd(.6, 3); p.vx += Math.cos(a) * sp; p.vy += Math.sin(a) * sp; p.size = rnd(8, 18) * S; p.decay = rnd(.012, .025); break;
-    case 'orbit':   sp = rnd(1.5, 4); p.vx += Math.cos(a) * sp; p.vy += Math.sin(a) * sp; p.size = rnd(8, 16) * S; p.decay = rnd(.008, .014); p.vr = Math.random() < .5 ? .09 : -.09; break;
-    case 'feather': p.vx += rnd(-.8, .8); p.vy += rnd(-1.2, .3); p.size = rnd(8, 15) * S; p.decay = rnd(.005, .01); break;
-    case 'code':    p.vx = rnd(-.2, .2); p.vy = rnd(.6, 2); p.size = rnd(12, 20) * S; p.decay = rnd(.008, .016); p.ch = pick(GLYPHS); break;
-    case 'fire':    p.vx += rnd(-.8, .8); p.vy += rnd(-2.4, -.8); p.size = rnd(14, 28) * S; p.decay = rnd(.018, .035); p.hue = hue + rnd(-30, 15); break;
-    case 'heart':   p.vx += rnd(-.8, .8); p.vy += rnd(-1.6, -.4); p.size = rnd(6, 12) * S; p.decay = rnd(.008, .014); break;
-    case 'star':    sp = rnd(.3, 2); p.vx += Math.cos(a) * sp; p.vy += Math.sin(a) * sp; p.size = rnd(6, 14) * S; p.decay = rnd(.007, .013); break;
-    case 'snow':    p.vx += rnd(-.8, .8); p.vy += rnd(-.8, .3); p.size = rnd(4, 9) * S; p.decay = rnd(.005, .01); break;
-    case 'bubble':  p.vx += rnd(-.8, .8); p.vy += rnd(-1.6, -.4); p.size = rnd(5, 13) * S; p.decay = rnd(.007, .012); break;
-    case 'burst':   sp = rnd(2, 10); p.vx += Math.cos(a) * sp; p.vy += Math.sin(a) * sp; p.size = rnd(6, 15) * S; p.decay = rnd(.012, .025); p.hue = hue + rnd(-70, 70); break;
+function drawAcc(acc, t){ // head units: ears at x=±0.5, up is -y
+  ctx.beginPath();
+  switch (acc) {
+    case 'headset': ctx.arc(0, -.1, .66, Math.PI * 1.03, Math.PI * 1.97);
+      for (const s of [-1, 1]) ctx.roundRect(s * .66 - .13, -.18, .26, .44, .11);
+      ctx.moveTo(-.66, .22); ctx.quadraticCurveTo(-.56, .55, -.2, .53); break;
+    case 'crown': { const p = [[-.48, -.7], [-.55, -1.12], [-.27, -.9], [0, -1.25], [.27, -.9], [.55, -1.12], [.48, -.7]];
+      ctx.moveTo(...p[0]); p.slice(1).forEach(q => ctx.lineTo(...q)); ctx.closePath(); break; }
+    case 'wizard': { const w = Math.sin(t * 1.5) * .08;
+      ctx.ellipse(0, -.7, .8, .12, 0, 0, TAU); ctx.moveTo(-.45, -.72); ctx.quadraticCurveTo(-.12, -1.25, .35 + w, -1.8); ctx.quadraticCurveTo(.15, -1.2, .45, -.72); break; }
+    case 'halo': ctx.ellipse(0, -1.08 + Math.sin(t * 2) * .03, .48, .12, 0, 0, TAU); break;
+    case 'visor': ctx.roundRect(-.62, -.22, 1.24, .26, .12); ctx.moveTo(-.5, -.09); ctx.lineTo(-.5 + (Math.sin(t * 2) * .5 + .5), -.09); break;
+    case 'horns': for (const s of [-1, 1]) { ctx.moveTo(s * .3, -.66); ctx.quadraticCurveTo(s * .82, -.85, s * .62, -1.38); ctx.quadraticCurveTo(s * .52, -.98, s * .1, -.78); } break;
+    case 'cat': for (const s of [-1, 1]) { ctx.moveTo(s * .62, -.58); ctx.lineTo(s * .55, -1.18); ctx.lineTo(s * .12, -.86);
+      for (const i of [-1, 0, 1]) { ctx.moveTo(s * .2, .3 + i * .04); ctx.lineTo(s * .64, .22 + i * .1); } } break;
+    case 'helmet': ctx.arc(0, -.05, 1, 0, TAU); ctx.moveTo(-.6, -.6); ctx.arc(0, -.05, .85, Math.PI * 1.15, Math.PI * 1.4); break;
+    case 'antennae': for (const s of [-1, 1]) { const b = Math.sin(t * 2.5 + s) * .06; ctx.moveTo(s * .15, -.8); ctx.quadraticCurveTo(s * .2, -1.3, s * .5 + b, -1.45);
+      ctx.moveTo(s * .5 + b + .05, -1.45); ctx.arc(s * .5 + b, -1.45, .05, 0, TAU); } break;
   }
-  addP(p);
-}
-function spawnN(n, ...args){ while (n > 0) { if (n < 1 && Math.random() > n) break; spawn(...args); n--; } }
-
-function stepParticles(k, t){
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const p = parts[i];
-    p.life -= p.decay * k;
-    if (p.life <= 0) { parts[i] = parts[parts.length - 1]; parts.pop(); continue; }
-    switch (p.kind) {
-      case 'dust': p.vx *= .97; p.vy = p.vy * .97 - .015; break;
-      case 'pixel': p.vx *= .97; p.vy *= .97; break;
-      case 'spark': case 'burst': case 'star': p.vx *= .955; p.vy = p.vy * .955 + .015; break;
-      case 'orbit': { const c = Math.cos(p.vr * k), s = Math.sin(p.vr * k), vx = p.vx * c - p.vy * s; p.vy = (p.vx * s + p.vy * c) * .99; p.vx = vx * .99; } break;
-      case 'feather': p.vy = Math.min(p.vy + .02 * k, 1.1); p.vx = p.vx * .97 + Math.sin(t * 2.5 + p.rot) * .1; p.rot += .015 * k; break;
-      case 'code': p.vy = Math.min(p.vy + .08 * k, 5); if (Math.random() < .04) p.ch = pick(GLYPHS); break;
-      case 'fire': p.vy -= .07 * k; p.vx *= .95; break;
-      case 'heart': case 'bubble': p.vy -= .012 * k; p.vx = p.vx * .97 + Math.sin(t * 3 + p.rot) * .08; break;
-      case 'snow': p.vy = Math.min(p.vy + .015 * k, 1); p.vx = p.vx * .98 + Math.sin(t * 2 + p.rot) * .05; p.rot += p.vr * k; break;
-    }
-    p.x += p.vx * k; p.y += p.vy * k;
-  }
-}
-function heartPath(c, x, y, s){
-  c.beginPath(); c.moveTo(x, y + s * .55);
-  c.bezierCurveTo(x - s * 1.1, y - s * .1, x - s * .55, y - s * .95, x, y - s * .35);
-  c.bezierCurveTo(x + s * .55, y - s * .95, x + s * 1.1, y - s * .1, x, y + s * .55);
-}
-function drawParticles(t){
-  const c = tctx;
-  c.globalCompositeOperation = 'lighter'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  for (const p of parts) {
-    const a = Math.min(1, p.life * 1.6) * .6, s = p.size;
-    switch (p.kind) {
-      case 'pixel': c.globalAlpha = a; c.fillStyle = hsl(p.hue, 90, 70); c.fillRect(p.x - s / 2, p.y - s / 2, s, s); break;
-      case 'code': c.globalAlpha = a; c.fillStyle = hsl(p.hue, 90, 72); c.font = `${s | 0}px monospace`; c.fillText(p.ch, p.x, p.y); break;
-      case 'heart': c.globalAlpha = a; c.fillStyle = hsl(p.hue, 90, 75); heartPath(c, p.x, p.y, s); c.fill(); break;
-      case 'feather': c.globalAlpha = a * .45; c.fillStyle = hsl(p.hue, 60, 90); c.beginPath(); c.ellipse(p.x, p.y, s, s * .28, p.rot, 0, TAU); c.fill(); break;
-      case 'snow':
-        c.globalAlpha = a; c.strokeStyle = hsl(p.hue, 80, 90); c.lineWidth = Math.max(1, s * .14); c.beginPath();
-        for (let i = 0; i < 3; i++) { const an = p.rot + i * Math.PI / 3, dx = Math.cos(an) * s, dy = Math.sin(an) * s; c.moveTo(p.x + dx, p.y + dy); c.lineTo(p.x - dx, p.y - dy); }
-        c.stroke(); break;
-      case 'bubble': c.globalAlpha = a; c.strokeStyle = hsl(p.hue, 90, 78); c.lineWidth = Math.max(1, s * .1); c.beginPath(); c.arc(p.x, p.y, s, 0, TAU); c.stroke(); break;
-      default: {
-        const tw = (p.kind === 'spark' || p.kind === 'star') ? .35 + .65 * Math.abs(Math.sin(t * 9 + p.rot)) : 1;
-        const ss = p.kind === 'fire' ? s * (.35 + p.life * .65) : s;
-        c.globalAlpha = a * tw; c.drawImage(sprite(p.hue), p.x - ss, p.y - ss, ss * 2, ss * 2);
-      }
-    }
-  }
-  c.globalAlpha = 1;
+  ctx.stroke();
 }
 
-// ---------- motes: the drifting field that gathers into people ----------
-const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[15,19],[16,20],[11,24],[12,23]];
-const motes = [];
-for (let i = 0; i < MOTE_COUNT; i++) motes.push({
-  x: Math.random() * innerWidth, y: Math.random() * innerHeight, vx: 0, vy: 0,
-  size: rnd(1.5, 4.5), ph: rnd(0, TAU), hoff: rnd(-45, 45), free: i % 6 === 0, tr: null, kind: 'bone', bi: 0, r: 0, off: 0, fi: 0
-});
-function assignMote(m, tr){
-  m.tr = tr; m.r = Math.random(); m.off = (Math.random() + Math.random() - 1);
-  const z = Math.random();
-  if (z < .16) { m.kind = 'head'; m.fi = Math.random() * 468 | 0; m.r = Math.random() * TAU; m.off = Math.sqrt(Math.random()); }
-  else { m.kind = 'bone'; m.bi = Math.random() * BONES.length | 0; }
-}
-function scatterMotes(tr, power = 9){
-  for (const m of motes) if (m.tr === tr) { const a = rnd(0, TAU), s = rnd(power * .4, power); m.vx += Math.cos(a) * s; m.vy += Math.sin(a) * s; m.tr = null; m.cool = rnd(.3, 1.2); }
-}
-function moteTarget(m, t){
-  const tr = m.tr, P = tr.pts, S = tr.S, h = tr.head;
-  if (m.kind === 'head') {
-    if (tr.face) { const p = tr.face[m.fi]; return { x: p.x + Math.sin(t * 2 + m.ph) * S * 2, y: p.y + Math.cos(t * 2.3 + m.ph) * S * 2 }; }
-    return { x: h.x + Math.cos(m.r) * h.u * .5 * m.off, y: h.y + Math.sin(m.r) * h.u * .65 * m.off };
-  }
-  const [ai, bi] = BONES[m.bi], A = P[ai], B = P[bi];
-  if (A.v < .4 || B.v < .4) return null;
-  const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1;
-  const spread = (m.bi >= 14 ? 22 : 9) * S + Math.sin(t * 1.7 + m.ph) * 3 * S;
-  return { x: A.x + dx * m.r - dy / len * m.off * spread, y: A.y + dy * m.r + dx / len * m.off * spread };
-}
-function stepMotes(k, t, dt){
-  const live = tracks.filter(tr => !tr.dead);
-  const c = tctx; c.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < motes.length; i++) {
-    const m = motes[i];
-    if (m.cool > 0) m.cool -= dt;
-    if (m.tr && m.tr.dead) m.tr = null;
-    if (!m.tr && !m.free && live.length && !(m.cool > 0) && Math.random() < .025 * k) assignMote(m, live[i % live.length]);
-    else if (m.tr && Math.random() < .002 * k) assignMote(m, m.tr); // shimmer: occasionally hop somewhere else on the body
-    let tg = m.tr ? moteTarget(m, t) : null, hue, size, alpha;
-    if (tg) {
-      m.vx = m.vx * .84 + (tg.x - m.x) * .05 * k;
-      m.vy = m.vy * .84 + (tg.y - m.y) * .05 * k;
-      hue = m.tr.hue + m.hoff; size = m.size * clamp(m.tr.S, .6, 2.2) * .9; alpha = .3;
-    } else {
-      // gentle flow field
-      const ang = Math.sin(m.x * .0025 + t * .15) * 2.2 + Math.cos(m.y * .003 - t * .12) * 2.2 + m.ph * .2;
-      m.vx = m.vx * .975 + Math.cos(ang) * .03 * k;
-      m.vy = m.vy * .975 + Math.sin(ang) * .03 * k - .004 * k;
-      hue = 230 + Math.sin(t * .1 + m.x * .002) * 60 + m.hoff; size = m.size * 1.3; alpha = .35 + .2 * Math.sin(t * 1.5 + m.ph);
-      if (m.x < -20) m.x = W + 20; if (m.x > W + 20) m.x = -20; if (m.y < -20) m.y = H + 20; if (m.y > H + 20) m.y = -20;
-    }
-    m.x += m.vx * k; m.y += m.vy * k;
-    c.globalAlpha = alpha; c.drawImage(sprite(hue), m.x - size * 2, m.y - size * 2, size * 4, size * 4);
-  }
-  c.globalAlpha = 1;
-}
+// ---- body: dots sit on the bones and shimmer ----
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[11,24],[12,23]];
+const sparks = []; // hand trails + scattered dots
+function newDot(){ const z = Math.random();
+  return { x: rnd(0, W), y: rnd(0, H), vx: 0, vy: 0, head: z < .22, bi: Math.random() * BONES.length | 0, r: Math.random(),
+    off: Math.random() + Math.random() - 1, ang: rnd(0, TAU), ph: rnd(0, TAU) }; }
 
-// ---------- glow drawing ----------
-const GL = [[5, .05, 65], [2.2, .16, 72], [1, .7, 88]];
-let ALPHA = 1; // used for identity cross-fades
-function glowPath(fn, h, w){
-  for (const [m, a, l] of GL) { ctx.globalAlpha = a * ALPHA; ctx.strokeStyle = hsl(h, 90, l); ctx.lineWidth = w * m; ctx.beginPath(); fn(); ctx.stroke(); }
-  ctx.globalAlpha = 1;
+// ---- tracking people ----
+const tracks = []; let deck = [];
+function nextPersona(exclude){
+  const used = new Set(tracks.map(t => t.pi)); used.add(exclude);
+  if (!deck.some(i => !used.has(i))) deck = [...PERSONAS.keys()].sort(() => Math.random() - .5);
+  const i = deck.findIndex(i => !used.has(i));
+  return i < 0 ? Math.random() * PERSONAS.length | 0 : deck.splice(i, 1)[0];
 }
-function glowLine(pts, h, w, close = false){
-  glowPath(() => { ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); if (close) ctx.closePath(); }, h, w);
-}
-function fillSoft(fn, style){ ctx.globalAlpha = ALPHA; ctx.fillStyle = style; ctx.beginPath(); fn(); ctx.fill(); ctx.globalAlpha = 1; }
-function dot(x, y, r, h, a = 1){ ctx.globalAlpha = a * ALPHA; ctx.drawImage(sprite(h), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1; }
-function poly(p, close = true){ ctx.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]); if (close) ctx.closePath(); }
-
-// ---------- head accessories (drawn in head units: x = ear-to-ear, up = -y) ----------
-function drawAcc(per, head, hue, t, alpha, grow){
-  ALPHA = alpha;
-  ctx.save();
-  ctx.translate(head.x, head.y); ctx.rotate(head.a); ctx.scale(head.u * grow, head.u * grow);
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.globalCompositeOperation = 'lighter';
-  switch (per.acc) {
-    case 'headset': {
-      fillSoft(() => ctx.arc(0, -.1, .68, Math.PI, TAU), 'rgba(0,0,0,0)');
-      glowPath(() => ctx.arc(0, -.1, .68, Math.PI * 1.04, Math.PI * 1.96), hue, .05);
-      glowPath(() => ctx.arc(0, -.1, .6, Math.PI * 1.15, Math.PI * 1.85), hue + t * 90, .015);
-      for (const s of [-1, 1]) {
-        const cx = s * .68, cup = () => ctx.roundRect(cx - .15, -.2, .3, .5, .13);
-        fillSoft(cup, hsl(hue, 80, 50, .14));
-        glowPath(cup, hue + s * 60 + t * 120, .03);
-        glowPath(() => ctx.arc(cx, .05, .08, 0, TAU), hue + 180 + t * 120, .02);
-      }
-      const boom = () => { ctx.moveTo(-.68, .22); ctx.quadraticCurveTo(-.58, .56, -.2, .54); };
-      glowPath(boom, hue + t * 120, .025);
-      dot(-.18, .54, .12, hue + 180, .9);
-      break;
-    }
-    case 'crown': {
-      const pts = [[-.48, -.68], [-.56, -1.12], [-.28, -.9], [0, -1.26], [.28, -.9], [.56, -1.12], [.48, -.68]];
-      const g = ctx.createLinearGradient(0, -1.26, 0, -.68); g.addColorStop(0, 'rgba(255,240,180,.35)'); g.addColorStop(1, 'rgba(210,150,40,.12)');
-      fillSoft(() => poly(pts), g);
-      glowPath(() => poly(pts), hue, .028);
-      for (const [x, y] of [[-.56, -1.12], [0, -1.26], [.56, -1.12]]) dot(x, y, .16, hue + 140 + Math.sin(t * 3 + x * 5) * 30);
-      for (let i = -2; i <= 2; i++) dot(i * .18, -.76, .07, hue + 200);
-      break;
-    }
-    case 'wizard': {
-      const w = Math.sin(t * 1.6) * .1;
-      const cone = () => { ctx.moveTo(-.5, -.72); ctx.quadraticCurveTo(-.15, -1.25, .35 + w, -1.85); ctx.quadraticCurveTo(.15, -1.2, .5, -.72); ctx.closePath(); };
-      fillSoft(cone, hsl(hue, 70, 45, .16));
-      glowPath(cone, hue, .025);
-      const brim = () => ctx.ellipse(0, -.7, .85, .13, 0, 0, TAU);
-      fillSoft(brim, hsl(hue, 70, 45, .14)); glowPath(brim, hue + 40, .022);
-      [[-.15, -1], [.1, -1.25], [.2, -.9], [-.05, -.84], [.22, -1.5]].forEach(([x, y], i) => dot(x, y, .07 + .04 * Math.abs(Math.sin(t * 3 + i)), hue + 60));
-      dot(.35 + w, -1.85, .22, hue + 30);
-      break;
-    }
-    case 'halo': {
-      const p = 1 + Math.sin(t * 2.2) * .05;
-      glowPath(() => ctx.ellipse(0, -1.08, .5 * p, .13 * p, 0, 0, TAU), hue, .05);
-      glowPath(() => ctx.ellipse(0, -1.08, .56 * p, .16 * p, 0, 0, TAU), hue + 40, .01);
-      break;
-    }
-    case 'visor': {
-      const v = () => ctx.roundRect(-.64, -.22, 1.28, .28, .13);
-      fillSoft(v, hsl(hue, 90, 40, .2)); glowPath(v, hue, .022);
-      const sx = Math.sin(t * 2.2) * .5;
-      glowPath(() => { ctx.moveTo(-.56, -.08); ctx.lineTo(.56, -.08); }, hue, .006);
-      dot(sx, -.08, .18, hue + 40);
-      glowPath(() => { ctx.moveTo(.64, -.1); ctx.lineTo(.8, -.58); }, hue, .015);
-      dot(.8, -.58, .1, hue + (Math.sin(t * 5) > 0 ? 0 : 180));
-      break;
-    }
-    case 'horns': {
-      for (const s of [-1, 1]) {
-        const horn = () => { ctx.moveTo(s * .3, -.66); ctx.quadraticCurveTo(s * .82, -.85, s * .62, -1.38); ctx.quadraticCurveTo(s * .52, -.98, s * .1, -.78); ctx.closePath(); };
-        const g = ctx.createLinearGradient(s * .2, -.7, s * .62, -1.38); g.addColorStop(0, hsl(hue, 90, 40, .08)); g.addColorStop(1, hsl(hue + 20, 100, 60, .4));
-        fillSoft(horn, g); glowPath(horn, hue, .022);
-      }
-      break;
-    }
-    case 'cat': {
-      for (const s of [-1, 1]) {
-        const ear = () => { ctx.moveTo(s * .62, -.58); ctx.lineTo(s * .55, -1.18); ctx.lineTo(s * .12, -.86); ctx.closePath(); };
-        const inner = () => { ctx.moveTo(s * .52, -.67); ctx.lineTo(s * .5, -1.02); ctx.lineTo(s * .25, -.85); ctx.closePath(); };
-        fillSoft(ear, hsl(hue, 60, 40, .16)); fillSoft(inner, hsl(hue + 20, 90, 75, .3)); glowPath(ear, hue, .024);
-        for (const i of [-1, 0, 1]) glowPath(() => { ctx.moveTo(s * .2, .3 + i * .04); ctx.lineTo(s * .66, .22 + i * .11); }, hue, .008);
-      }
-      break;
-    }
-    case 'helmet': {
-      const g = ctx.createRadialGradient(-.3, -.45, .05, 0, -.05, 1); g.addColorStop(0, hsl(hue, 100, 85, .16)); g.addColorStop(1, hsl(hue, 100, 55, .04));
-      fillSoft(() => ctx.arc(0, -.05, 1, 0, TAU), g);
-      glowPath(() => ctx.arc(0, -.05, 1, 0, TAU), hue, .03);
-      glowPath(() => ctx.arc(0, -.05, .86, Math.PI * 1.12, Math.PI * 1.4), hue + 30, .02);
-      for (let i = 0; i < 3; i++) { const an = t * (.8 + i * .35) + i * 2.1; dot(Math.cos(an) * 1.4, -.05 + Math.sin(an) * .38, .17 - .04 * i, hue + 100 + i * 70); }
-      break;
-    }
-    case 'ice': {
-      [[-.5, .22], [-.37, .38], [-.25, .3], [-.12, .52], [0, .66], [.12, .52], [.25, .3], [.37, .38], [.5, .22]].forEach(([x, hh]) => {
-        const sp = () => { ctx.moveTo(x - .06, -.72); ctx.lineTo(x, -.72 - hh); ctx.lineTo(x + .06, -.72); ctx.closePath(); };
-        fillSoft(sp, hsl(hue, 100, 88, .22)); glowPath(sp, hue, .012);
-      });
-      glowPath(() => { ctx.moveTo(-.56, -.72); ctx.lineTo(.56, -.72); }, hue, .02);
-      break;
-    }
-    case 'antennae': {
-      for (const s of [-1, 1]) {
-        const b = Math.sin(t * 2.6 + s) * .07;
-        glowPath(() => { ctx.moveTo(s * .15, -.8); ctx.quadraticCurveTo(s * .2, -1.3, s * .5 + b, -1.45); }, hue, .018);
-        dot(s * .5 + b, -1.45, .18, hue + 60);
-      }
-      break;
-    }
-  }
-  ctx.restore(); ALPHA = 1;
-}
-
-function drawWings(tr, per, t, k, alpha){
-  const w = per.wings; if (!w) return;
-  const P = tr.pts; if (P[11].v < .5 || P[12].v < .5) return;
-  ALPHA = alpha;
-  const m = mid(P[11], P[12]), sw = dist(P[11], P[12]);
-  const flap = Math.sin(t * (w === 'fairy' ? 6 : 1.6)) * .16;
-  ctx.globalCompositeOperation = 'lighter';
-  for (const sh of [P[11], P[12]]) {
-    const out = Math.sign(sh.x - m.x) || 1, base = { x: m.x + (sh.x - m.x) * .45, y: m.y + sw * .05 };
-    if (w === 'angel') {
-      for (let i = 0; i < 8; i++) {
-        const phi = 1.3 - i * .25 + flap, L = sw * (1.55 - Math.abs(i - 2) * .11);
-        const tip = { x: base.x + out * Math.cos(phi) * L, y: base.y - Math.sin(phi) * L };
-        const cp = { x: base.x + out * Math.cos(phi + .35) * L * .6, y: base.y - Math.sin(phi + .35) * L * .6 };
-        glowPath(() => { ctx.moveTo(base.x, base.y); ctx.quadraticCurveTo(cp.x, cp.y, tip.x, tip.y); }, tr.hue + i * 6, sw * .016);
-        if (alpha > .5 && Math.random() < .03 * k) spawn('feather', tip.x, tip.y, tr.hue, tr.S);
-      }
-    } else {
-      for (const [phi, L, wd] of [[.75 + flap, 1.3, .55], [-.45 - flap * .6, .9, .45]]) {
-        const len = L * sw, tip = { x: base.x + out * Math.cos(phi) * len, y: base.y - Math.sin(phi) * len };
-        const ang = Math.atan2(tip.y - base.y, tip.x - base.x);
-        const shape = () => ctx.ellipse((base.x + tip.x) / 2, (base.y + tip.y) / 2, len / 2, len * wd / 2, ang, 0, TAU);
-        fillSoft(shape, hsl(tr.hue + 40, 100, 70, .07)); glowPath(shape, tr.hue + 40, sw * .01);
-        if (alpha > .5 && Math.random() < .12 * k) spawn('bubble', tip.x, tip.y, tr.hue, tr.S);
-      }
-    }
-  }
-  ALPHA = 1;
-}
-
-// ---------- face mesh ----------
-const OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
-const EYE_L = [33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246];
-const EYE_R = [263,249,390,373,374,380,381,382,362,398,384,385,386,387,388,466];
-const LIPS = [61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185];
-function drawFace(tr, t){
-  const F = tr.face; if (!F) return;
-  const hue = tr.hue, u = tr.head.u, s = Math.max(1.2, u * .01);
-  ctx.globalCompositeOperation = 'lighter';
-  for (let b = 0; b < 6; b++) {
-    ctx.fillStyle = hsl(hue + b * 22, 90, 80, .35 + .15 * Math.sin(t * 2 + b));
-    for (let i = b * 2; i < 468; i += 12) { const p = F[i]; ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s); }
-  }
-  const sel = idx => idx.map(i => F[i]);
-  glowLine(sel(OVAL), hue, u * .008, true);
-  glowLine(sel(EYE_L), hue + 60, u * .007, true);
-  glowLine(sel(EYE_R), hue + 60, u * .007, true);
-  glowLine(sel(LIPS), hue + 120, u * .007, true);
-}
-
-// ---------- tracking people ----------
-const tracks = []; let nextId = 1, deck = [];
-function nextPersona(exclude = -1){
-  const used = new Set(tracks.filter(t => !t.dead).map(t => t.pi)); used.add(exclude);
-  for (let pass = 0; pass < 2; pass++) {
-    const i = deck.findIndex(p => !used.has(p));
-    if (i >= 0) return deck.splice(i, 1)[0];
-    deck = shuffle([...PERSONAS.keys()]);
-  }
-  return (exclude + 1 + (Math.random() * (PERSONAS.length - 1) | 0)) % PERSONAS.length;
-}
-let mapCache = null;
 function mapper(){
-  const vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
-  const s = Math.max(W / vw, H / vh), dw = vw * s, dh = vh * s, ox = (W - dw) / 2, oy = (H - dh) / 2;
+  const vw = video.videoWidth || 1280, vh = video.videoHeight || 720, s = Math.max(W / vw, H / vh);
+  const dw = vw * s, dh = vh * s, ox = (W - dw) / 2, oy = (H - dh) / 2;
   return p => ({ x: W - (ox + p.x * dw), y: oy + p.y * dh, v: p.visibility ?? 1 });
 }
-function updateTracks(res, t){
-  const map = mapper();
-  const dets = res.poses.map(lm => ({ pts: lm.map(map), face: null }));
-  for (const f of res.faces || []) {
-    const fp = f.map(map); let best = null, bd = W * .15;
-    for (const d of dets) { const dd = dist(d.pts[0], fp[1]); if (dd < bd) { bd = dd; best = d; } }
-    if (best && !best.face) best.face = fp;
-  }
-  const live = tracks.filter(tr => !tr.dead), pairs = [];
-  live.forEach((tr, ti) => dets.forEach((d, di) => pairs.push([dist(tr.pts[0], d.pts[0]), ti, di])));
+function updateTracks(poses, t){
+  const map = mapper(), dets = poses.map(lm => lm.map(map)), used = new Set();
+  const pairs = [];
+  tracks.forEach((tr, ti) => dets.forEach((d, di) => pairs.push([dist(tr.raw[0], d[0]), ti, di])));
   pairs.sort((a, b) => a[0] - b[0]);
-  const tu = new Set(), du = new Set();
-  for (const [dd, ti, di] of pairs) {
-    if (dd > W * .25 || tu.has(ti) || du.has(di)) continue;
-    tu.add(ti); du.add(di); absorb(live[ti], dets[di], t);
-  }
-  dets.forEach((d, di) => { if (!du.has(di)) tracks.push(newTrack(d, t)); });
-}
-function newTrack(d, t){
-  const pi = nextPersona();
-  const tr = { id: nextId++, pi, per: PERSONAS[pi], prev: null, switchT: -9, pts: d.pts, face: d.face, faceSeen: t, seen: t, born: t,
-    nextSwitch: t + SWITCH_SEC, prevHands: {}, hueOff: 0, hueTarget: 0, lastPower: t, ring: 0, head: null, S: 1, hue: PERSONAS[pi].hue, dead: false };
-  derive(tr, t, 1);
-  for (let i = 0; i < 40; i++) spawn('burst', tr.head.x, tr.head.y, tr.hue, tr.S);
-  tr.ring = 1;
-  return tr;
-}
-function absorb(tr, d, t){
-  const a = .55;
-  tr.pts = d.pts.map((p, i) => { const o = tr.pts[i]; return { x: o.x + (p.x - o.x) * a, y: o.y + (p.y - o.y) * a, v: p.v }; });
-  if (d.face) {
-    tr.face = (tr.face && tr.face.length === d.face.length)
-      ? d.face.map((p, i) => { const o = tr.face[i]; return { x: o.x + (p.x - o.x) * .6, y: o.y + (p.y - o.y) * .6 }; })
-      : d.face;
-    tr.faceSeen = t;
-  }
-  tr.seen = t;
+  const tu = new Set();
+  for (const [d, ti, di] of pairs) { if (d > W * .25 || tu.has(ti) || used.has(di)) continue; tu.add(ti); used.add(di); tracks[ti].raw = dets[di]; tracks[ti].seen = t; }
+  dets.forEach((d, di) => { if (used.has(di)) return;
+    const pi = nextPersona(-1);
+    tracks.push({ pi, raw: d, pts: d.map(p => ({ ...p })), seen: t, born: t, next: t + SWITCH_SEC, switchT: t, dots: Array.from({ length: DOTS }, newDot), lastUp: 0 });
+  });
 }
 function transform(tr, t){
-  tr.prev = tr.per;
-  tr.pi = nextPersona(tr.pi); tr.per = PERSONAS[tr.pi];
-  tr.switchT = t; tr.nextSwitch = t + SWITCH_SEC; tr.ring = 1; tr.hueOff = 0; tr.hueTarget = 0;
-  tr.born = t - 0.001; // restart hue drift from the new identity's base colour
-  scatterMotes(tr, 10);
-  for (let i = 0; i < 50; i++) spawn('burst', tr.head.x + rnd(-1, 1) * tr.head.u, tr.head.y + rnd(-1, 1) * tr.head.u, tr.per.hue, tr.S);
-}
-function derive(tr, t, k){
-  const P = tr.pts;
-  if (tr.face && t - tr.faceSeen > .4) tr.face = null;
-  tr.S = clamp(dist(P[11], P[12]) / 110, .35, 3.5);
-  let A, B;
-  if (tr.face) { A = tr.face[234]; B = tr.face[454]; } else { A = P[7]; B = P[8]; }
-  if (A.x > B.x) [A, B] = [B, A];
-  const c = mid(A, B), u = Math.max(dist(A, B) * (tr.face ? 1 : 1.12), tr.S * 40, 18), a = Math.atan2(B.y - A.y, B.x - A.x);
-  if (!tr.head) tr.head = { x: c.x, y: c.y, u, a };
-  else { const h = tr.head, f = .5; h.x += (c.x - h.x) * f; h.y += (c.y - h.y) * f; h.u += (u - h.u) * f; h.a += (a - h.a) * f; }
-  tr.hueOff += (tr.hueTarget - tr.hueOff) * Math.min(1, .04 * k);
-  tr.hue = tr.per.hue + (t - tr.born) * tr.per.speed + tr.hueOff;
-}
-function expire(t){
-  for (let i = tracks.length - 1; i >= 0; i--) {
-    const tr = tracks[i];
-    if (t - tr.seen > .9) {
-      for (const p of tr.pts) if (p.v > .5) spawnN(2, 'burst', p.x, p.y, tr.hue, tr.S);
-      tr.dead = true; scatterMotes(tr, 5); tracks.splice(i, 1);
-    }
-  }
+  tr.pi = nextPersona(tr.pi); tr.switchT = t; tr.next = t + SWITCH_SEC;
+  for (const d of tr.dots) { const a = rnd(0, TAU), s = rnd(4, 14); d.vx += Math.cos(a) * s; d.vy += Math.sin(a) * s; }
 }
 
-// ---------- per-person rendering ----------
+// ---- render ----
+let showLabels = true, showFps = false, fps = 60, lastSeen = 0;
 function renderPerson(tr, t, k){
-  const P = tr.pts, S = tr.S, h = tr.head, per = tr.per;
-  const sp = clamp((t - tr.switchT) / .9, 0, 1); // 0..1 progress of a transformation
-  ctx.globalCompositeOperation = 'lighter';
+  const P = tr.pts, per = PERSONAS[tr.pi];
+  for (let i = 0; i < P.length; i++) { const a = P[i], b = tr.raw[i]; a.x += (b.x - a.x) * .3 * k; a.y += (b.y - a.y) * .3 * k; a.v = b.v; }
+  const S = clamp(dist(P[11], P[12]) / 110, .4, 3);
+  let A = P[7], B = P[8]; if (A.x > B.x) [A, B] = [B, A];
+  const hx = (A.x + B.x) / 2, hy = (A.y + B.y) / 2, u = Math.max(dist(A, B) * 1.12, S * 40), ha = Math.atan2(B.y - A.y, B.x - A.x);
+  const hue = per.hue + (t - tr.switchT) * 15;
+  const appear = clamp((t - tr.switchT) / 1.2, 0, 1);
 
-  // wings (behind everything)
-  if (tr.prev && sp < 1) drawWings(tr, tr.prev, t, k, 1 - sp);
-  drawWings(tr, per, t, k, sp);
-
-  // faint luminous skeleton
-  for (const [a, b] of BONES.slice(0, 14)) {
-    const A = P[a], B = P[b]; if (A.v < .5 || B.v < .5) continue;
-    glowLine([A, B], tr.hue + a * 4, 1.4 * S);
-    if (Math.random() < .15 * k) { const r = Math.random(); spawn('dust', A.x + (B.x - A.x) * r, A.y + (B.y - A.y) * r, tr.hue + rnd(-40, 40), S * .8); }
-  }
-  for (const i of [15, 16]) if (P[i].v > .5) dot(P[i].x, P[i].y, 22 * S, tr.hue + 30, .8);
-
-  drawFace(tr, t);
-
-  // hands paint with the identity's element
-  for (const i of [15, 16]) {
-    const w = P[i]; if (w.v < .5) continue;
-    const pr = tr.prevHands[i]; let vx = 0, vy = 0;
-    if (pr) { vx = (w.x - pr.x) / k; vy = (w.y - pr.y) / k; }
-    tr.prevHands[i] = { x: w.x, y: w.y };
-    const n = (.25 + Math.min(Math.hypot(vx, vy) * .1, 4)) * k;
-    spawnN(n, per.fx, w.x + rnd(-6, 6) * S, w.y + rnd(-6, 6) * S, tr.hue, S, vx, vy);
+  // dots
+  ctx.fillStyle = hsl(hue, 80, 72);
+  const sz = clamp(S * 1.6, 1.2, 3.5);
+  for (const d of tr.dots) {
+    let tx, ty;
+    if (d.head) { tx = hx + Math.cos(d.ang) * u * .5 * Math.sqrt(Math.abs(d.off)); ty = hy + Math.sin(d.ang) * u * .62 * Math.sqrt(Math.abs(d.off)); }
+    else { const [ai, bi] = BONES[d.bi], a = P[ai], b = P[bi];
+      if (a.v < .4 || b.v < .4) { tx = d.x; ty = d.y; }
+      else { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, sp = (d.bi >= 12 ? 20 : 7) * S;
+        tx = a.x + dx * d.r - dy / l * d.off * sp; ty = a.y + dy * d.r + dx / l * d.off * sp; } }
+    tx += Math.sin(t * 2 + d.ph) * 2 * S; ty += Math.cos(t * 1.7 + d.ph) * 2 * S;
+    d.vx = d.vx * .86 + (tx - d.x) * .045 * k; d.vy = d.vy * .86 + (ty - d.y) * .045 * k;
+    d.x += d.vx * k; d.y += d.vy * k;
+    ctx.fillRect(d.x, d.y, sz, sz);
   }
 
-  // element rising from the head-piece
-  { const [lx, ly] = emitPoint(per), ca = Math.cos(h.a), sa = Math.sin(h.a);
-    spawnN(.3 * k, per.fx, h.x + (lx * ca - ly * sa) * h.u, h.y + (lx * sa + ly * ca) * h.u, tr.hue, S); }
+  // hands leave a soft trail
+  for (const i of [15, 16]) if (P[i].v > .5 && Math.random() < .8 * k)
+    sparks.push({ x: P[i].x, y: P[i].y, vx: rnd(-.6, .6), vy: rnd(-1, .2), life: 1, hue });
 
-  // open mouth → breathe your element
-  if (tr.face) {
-    const m = mid(tr.face[13], tr.face[14]);
-    if (dist(tr.face[13], tr.face[14]) / h.u > .07) for (let i = 0; i < 3 * k; i++)
-      spawn(per.fx, m.x, m.y, tr.hue, S, -Math.sin(h.a) * 12 + rnd(-4, 4), Math.cos(h.a) * 12 + rnd(-2, 4));
+  // head-piece
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(ha); const g = .8 + .2 * appear; ctx.scale(u * g, u * g);
+  ctx.globalAlpha = appear; ctx.strokeStyle = hsl(hue, 85, 78); ctx.lineWidth = 1.6 / (u * g); ctx.lineJoin = ctx.lineCap = 'round';
+  drawAcc(per.acc, t); ctx.restore(); ctx.globalAlpha = 1;
+
+  // label
+  if (showLabels) {
+    const fs = clamp(u * .15, 11, 22), up = u * 1.75;
+    ctx.globalAlpha = appear * .7; ctx.fillStyle = '#fff'; ctx.font = `300 ${fs}px "Segoe UI",system-ui,sans-serif`;
+    ctx.letterSpacing = `${fs * .4}px`; ctx.textAlign = 'center';
+    ctx.fillText(per.name, hx + Math.sin(ha) * up + fs * .2, hy - Math.cos(ha) * up);
+    ctx.letterSpacing = '0px'; ctx.globalAlpha = 1;
   }
 
-  // head-piece, cross-fading during a transformation
-  if (tr.prev && sp < 1) drawAcc(tr.prev, h, tr.hue, t, 1 - sp, 1 + sp * .25);
-  drawAcc(per, h, tr.hue, t, sp, .75 + .25 * easeOut(sp));
-
-  // both hands above the head → instant transformation
-  const up = h.y - h.u * .5;
-  if (P[15].v > .5 && P[16].v > .5 && P[15].y < up && P[16].y < up && t - tr.lastPower > 2.5 && sp >= 1) {
-    tr.lastPower = t; transform(tr, t);
-  }
-  if (t > tr.nextSwitch) transform(tr, t);
-
-  // halo ring pulse on arrival / transformation
-  if (tr.ring > 0) {
-    const r = (1 - tr.ring) * h.u * 4 + h.u * .4;
-    ALPHA = tr.ring; glowPath(() => ctx.arc(h.x, h.y, r, 0, TAU), tr.hue, 2 + 4 * tr.ring); ALPHA = 1;
-    tr.ring = Math.max(0, tr.ring - .025 * k);
-  }
-}
-const easeOut = x => 1 - Math.pow(1 - x, 3);
-
-function drawLabel(tr, t){
-  const h = tr.head, sp = clamp((t - tr.switchT) / .9, 0, 1);
-  const fs = clamp(h.u * .17, 13, 34);
-  const one = (per, a) => {
-    if (a <= 0) return;
-    const up = (per.top + .38) * h.u, x = h.x + Math.sin(h.a) * up, y = h.y - Math.cos(h.a) * up;
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = a * .9;
-    ctx.font = `300 ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .45}px`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.shadowColor = hsl(tr.hue, 100, 70); ctx.shadowBlur = fs;
-    ctx.fillStyle = '#fff'; ctx.fillText(per.name, x + fs * .22, y);
-    ctx.shadowBlur = 0; ctx.letterSpacing = '0px'; ctx.globalAlpha = 1;
-  };
-  if (tr.prev && sp < 1) one(tr.prev, 1 - sp * 2);
-  one(tr.per, sp * 2 - 1 + (tr.prev ? 0 : 1));
-  // thin timer arc that fills until the next transformation
-  const left = clamp((tr.nextSwitch - t) / SWITCH_SEC, 0, 1);
-  const up = (tr.per.top + .38) * h.u + fs * 1.1, x = h.x + Math.sin(h.a) * up, y = h.y - Math.cos(h.a) * up;
-  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .45; ctx.strokeStyle = hsl(tr.hue, 90, 80); ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(x - fs * 2 * left, y); ctx.lineTo(x + fs * 2 * left, y); ctx.stroke(); ctx.globalAlpha = 1;
+  // both hands above head → transform now; otherwise every SWITCH_SEC
+  const handsUp = P[15].v > .5 && P[16].v > .5 && P[15].y < hy - u * .5 && P[16].y < hy - u * .5;
+  if ((handsUp && t - tr.switchT > 2.5) || t > tr.next) transform(tr, t);
 }
 
-// ---------- overlay text ----------
-const HINTS = [
-  'STAY A MOMENT · YOU WILL TRANSFORM',
-  'RAISE BOTH HANDS TO TRANSFORM NOW',
-  'MOVE YOUR HANDS TO PAINT WITH LIGHT',
-  ...(USE_FACE ? ['OPEN YOUR MOUTH TO RELEASE YOUR ELEMENT'] : []),
-];
-let showLabels = true, showText = true, showFps = false, fps = 60;
-function drawUI(t, idleFor){
-  if (!showText) return;
-  ctx.globalCompositeOperation = 'source-over'; ctx.textBaseline = 'middle';
-  const f = clamp(W / 90, 11, 18);
-  ctx.font = `300 ${f}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${f * .5}px`;
-  ctx.fillStyle = 'rgba(235,230,255,.6)'; ctx.textAlign = 'left';
-  ctx.fillText(TITLE, f * 2, f * 2.4);
-  ctx.fillStyle = 'rgba(235,230,255,.35)'; ctx.fillText(SUB, f * 2, f * 4);
-  ctx.textAlign = 'center';
-  const hi = HINTS[Math.floor(t / 7) % HINTS.length], ph = (t / 7) % 1;
-  ctx.globalAlpha = Math.min(1, Math.sin(ph * Math.PI) * 2) * .55;
-  ctx.fillStyle = '#eef'; ctx.fillText(hi, W / 2, H - f * 2.6);
+function drawSparks(k){
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i]; s.life -= .02 * k;
+    if (s.life <= 0) { sparks[i] = sparks[sparks.length - 1]; sparks.pop(); continue; }
+    s.x += s.vx * k; s.y += s.vy * k; s.vy -= .01 * k;
+    ctx.globalAlpha = s.life * .8; ctx.fillStyle = hsl(s.hue, 80, 75); ctx.fillRect(s.x, s.y, 2, 2);
+  }
   ctx.globalAlpha = 1;
-  if (idleFor > 1.2) {
-    const a = Math.min(1, (idleFor - 1.2) / 1.5) * (.65 + .35 * Math.sin(t * 1.4));
-    const big = clamp(W / 26, 22, 64);
-    ctx.globalAlpha = a; ctx.font = `200 ${big}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${big * .4}px`;
-    ctx.shadowColor = 'rgba(170,140,255,.9)'; ctx.shadowBlur = big * .8; ctx.fillStyle = '#fff';
-    ctx.fillText('STEP INTO THE LIGHT', W / 2 + big * .2, H / 2);
-    ctx.shadowBlur = 0; ctx.font = `300 ${big * .3}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${big * .15}px`;
-    ctx.globalAlpha = a * .7; ctx.fillText('DISCOVER WHO YOU BECOME', W / 2 + big * .07, H / 2 + big * 1.1);
-    ctx.globalAlpha = 1;
+  if (sparks.length > 800) sparks.splice(0, sparks.length - 800);
+}
+
+const stars = Array.from({ length: 120 }, () => ({ x: rnd(0, 1), y: rnd(0, 1), p: rnd(0, TAU), s: rnd(.002, .008) }));
+function drawUI(t){
+  // background stars drift slowly
+  ctx.fillStyle = 'rgba(200,200,255,.5)';
+  for (const s of stars) { s.y -= s.s / 60; if (s.y < 0) s.y = 1; ctx.globalAlpha = .25 + .25 * Math.sin(t + s.p); ctx.fillRect(s.x * W, s.y * H, 1.5, 1.5); }
+  ctx.globalAlpha = .45; ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
+  const f = clamp(W / 100, 10, 15);
+  ctx.font = `300 ${f}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${f * .5}px`;
+  ctx.fillText(TITLE, f * 2, f * 2.5); ctx.globalAlpha = .25; ctx.fillText(SUB, f * 2, f * 4.2);
+  if (running && t - lastSeen > 1.5) {
+    const b = clamp(W / 32, 18, 44);
+    ctx.globalAlpha = .35 + .25 * Math.sin(t * 1.3); ctx.textAlign = 'center';
+    ctx.font = `200 ${b}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${b * .4}px`;
+    ctx.fillText('STEP IN', W / 2 + b * .2, H / 2);
   }
-  if (showFps) { ctx.letterSpacing = '0px'; ctx.textAlign = 'right'; ctx.font = '14px monospace'; ctx.fillStyle = '#8f8'; ctx.fillText(`${fps | 0} fps · ${tracks.length} people · ${parts.length} particles`, W - 16, 20); }
-  ctx.letterSpacing = '0px';
+  if (showFps) { ctx.globalAlpha = 1; ctx.letterSpacing = '0px'; ctx.textAlign = 'right'; ctx.font = '13px monospace'; ctx.fillStyle = '#7f7'; ctx.fillText(`${fps | 0} fps · ${tracks.length} people`, W - 14, 20); }
+  ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
 }
 
-// ---------- detection ----------
-let poseLM = null, faceLM = null, stream = null, demo = false, running = false, lastVT = -1, lastRes = null;
-function detect(now){
-  if (demo) return demoPeople(now / 1000);
-  if (!poseLM || video.readyState < 2) return null;
-  if (video.currentTime === lastVT) return lastRes;
-  lastVT = video.currentTime;
-  const ts = performance.now();
-  const pr = poseLM.detectForVideo(video, ts);
-  const fr = faceLM ? faceLM.detectForVideo(video, ts) : null;
-  return lastRes = { poses: pr.landmarks || [], faces: fr ? fr.faceLandmarks || [] : [] };
+// ---- detection ----
+let landmarker = null, stream = null, demo = false, running = false, lastDetect = 0, lastVT = -1;
+function detect(now, t){
+  if (now - lastDetect < DETECT_MS) return;
+  lastDetect = now;
+  let poses;
+  if (demo) poses = demoPeople(t);
+  else { if (!landmarker || video.readyState < 2 || video.currentTime === lastVT) return;
+    lastVT = video.currentTime; poses = landmarker.detectForVideo(video, now).landmarks || []; }
+  updateTracks(poses, t);
 }
 
-// synthetic dancers for testing without a camera (key D)
-function demoPeople(t){
-  const people = [];
-  const n = 1 + (Math.floor(t / 12) % 3); // 1..3 people, changes every 12 s
-  for (let k = 0; k < n; k++) {
-    const cx = n === 1 ? .5 : .3 + k * (.4 / (n - 1)), ph = k * 2.1, p = [];
-    const set = (i, x, y) => p[i] = { x, y, visibility: 1 };
-    const limb = (o, ang, len) => ({ x: o.x + Math.sin(ang) * len * .5625, y: o.y + Math.cos(ang) * len });
-    const sw = Math.sin(t * 1.1 + ph) * .02, x0 = cx + sw;
-    set(0, x0, .27);
-    for (const [i, dx] of [[1, .008], [2, .012], [3, .016], [4, -.008], [5, -.012], [6, -.016]]) set(i, x0 + dx, .255);
-    set(7, x0 + .028, .265); set(8, x0 - .028, .265); set(9, x0 + .01, .3); set(10, x0 - .01, .3);
-    const shL = { x: x0 + .065, y: .39 }, shR = { x: x0 - .065, y: .39 };
-    set(11, shL.x, shL.y); set(12, shR.x, shR.y);
-    const raise = Math.sin(t * .8 + ph) > .75 ? 2.9 : 0;
-    const aL = raise || .5 + (Math.sin(t * 1.9 + ph) * .5 + .5) * 1.9, aR = -(raise || .5 + (Math.sin(t * 1.6 + ph + 1) * .5 + .5) * 1.9);
-    const eL = limb(shL, aL, .12), eR = limb(shR, aR, .12);
-    const wL = limb(eL, aL + .5 * Math.sin(t * 2.7 + ph), .11), wR = limb(eR, aR - .5 * Math.sin(t * 2.3 + ph), .11);
-    set(13, eL.x, eL.y); set(14, eR.x, eR.y); set(15, wL.x, wL.y); set(16, wR.x, wR.y);
-    for (const [i, w] of [[17, wL], [19, wL], [21, wL], [18, wR], [20, wR], [22, wR]]) set(i, w.x, w.y - .015);
-    const hL = { x: x0 + .045, y: .62 }, hR = { x: x0 - .045, y: .62 };
-    set(23, hL.x, hL.y); set(24, hR.x, hR.y);
-    const kL = limb(hL, .08 + Math.sin(t * 1.9 + ph) * .1, .16), kR = limb(hR, -.08 - Math.sin(t * 1.9 + ph) * .1, .16);
-    set(25, kL.x, kL.y); set(26, kR.x, kR.y);
-    const anL = limb(kL, 0, .15), anR = limb(kR, 0, .15);
-    set(27, anL.x, anL.y); set(28, anR.x, anR.y); set(29, anL.x, anL.y + .01); set(30, anR.x, anR.y + .01);
-    set(31, anL.x + .01, anL.y + .02); set(32, anR.x - .01, anR.y + .02);
-    people.push(p);
-  }
-  return { poses: people, faces: [] };
-}
-
-// ---------- main loop ----------
-let last = performance.now(), lastSeenAnyone = 0, fpsAcc = 0, fpsN = 0;
+let last = performance.now(), fa = 0, fn = 0;
 function frame(now){
   requestAnimationFrame(frame);
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
-  const k = dt * 60, t = now / 1000;
-  fpsAcc += dt; fpsN++; if (fpsAcc > .5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
-
-  if (running) { const res = detect(now); if (res) updateTracks(res, t); }
-  expire(t);
-  if (tracks.length) lastSeenAnyone = t;
-
-  // trail layer fades slowly → silky, ethereal streaks
-  tctx.globalCompositeOperation = 'destination-out'; tctx.globalAlpha = 1;
-  tctx.fillStyle = 'rgba(0,0,0,.3)'; tctx.fillRect(0, 0, W, H);
-  ctx.clearRect(0, 0, W, H);
-
-  for (const tr of tracks) derive(tr, t, k);
-  stepMotes(k, t, dt);
+  const dt = Math.min(.05, (now - last) / 1000); last = now; const k = dt * 60, t = now / 1000;
+  fa += dt; fn++; if (fa > .5) { fps = fn / fa; fa = fn = 0; }
+  if (running) detect(now, t);
+  for (let i = tracks.length - 1; i >= 0; i--) if (t - tracks[i].seen > .8) {
+    for (const d of tracks[i].dots) if (Math.random() < .3) sparks.push({ x: d.x, y: d.y, vx: rnd(-2, 2), vy: rnd(-2, 2), life: 1, hue: PERSONAS[tracks[i].pi].hue });
+    tracks.splice(i, 1);
+  }
+  if (tracks.length) lastSeen = t;
+  ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fillRect(0, 0, W, H); // soft trails
   for (const tr of tracks) renderPerson(tr, t, k);
-  stepParticles(k, t);
-  drawParticles(t);
-  if (showLabels) for (const tr of tracks) drawLabel(tr, t);
-  drawUI(t, running ? t - lastSeenAnyone : 0);
+  drawSparks(k);
+  drawUI(t);
 }
 requestAnimationFrame(frame);
 
-// ---------- start-up ----------
+// demo dancers (no camera needed)
+function demoPeople(t){
+  const out = [], n = 1 + (Math.floor(t / 12) % 3);
+  for (let k = 0; k < n; k++) {
+    const cx = n === 1 ? .5 : .3 + k * (.4 / (n - 1)), ph = k * 2.1, p = [];
+    const set = (i, x, y) => p[i] = { x, y, visibility: 1 };
+    const limb = (o, a, l) => ({ x: o.x + Math.sin(a) * l * .5625, y: o.y + Math.cos(a) * l });
+    const x0 = cx + Math.sin(t * 1.1 + ph) * .02;
+    for (let i = 0; i < 33; i++) set(i, x0, .3);
+    set(0, x0, .3); set(7, x0 + .028, .3); set(8, x0 - .028, .3);
+    const sL = { x: x0 + .065, y: .42 }, sR = { x: x0 - .065, y: .42 }; set(11, sL.x, sL.y); set(12, sR.x, sR.y);
+    const up = Math.sin(t * .8 + ph) > .8 ? 2.9 : 0;
+    const aL = up || .5 + (Math.sin(t * 1.9 + ph) * .5 + .5) * 1.9, aR = -(up || .5 + (Math.sin(t * 1.6 + ph + 1) * .5 + .5) * 1.9);
+    const eL = limb(sL, aL, .12), eR = limb(sR, aR, .12), wL = limb(eL, aL + .4, .11), wR = limb(eR, aR - .4, .11);
+    set(13, eL.x, eL.y); set(14, eR.x, eR.y); set(15, wL.x, wL.y); set(16, wR.x, wR.y);
+    const hL = { x: x0 + .045, y: .64 }, hR = { x: x0 - .045, y: .64 }; set(23, hL.x, hL.y); set(24, hR.x, hR.y);
+    const kL = limb(hL, .08, .15), kR = limb(hR, -.08, .15); set(25, kL.x, kL.y); set(26, kR.x, kR.y);
+    const nL = limb(kL, 0, .14), nR = limb(kR, 0, .14); set(27, nL.x, nL.y); set(28, nR.x, nR.y);
+    out.push(p);
+  }
+  return out;
+}
+
+// ---- start-up ----
 const status = m => $('#status').textContent = m;
-async function loadModels(){
-  status('Loading AI models (needs internet)…');
-  const vision = await import(`${CDN}/vision_bundle.mjs`);
-  const files = await vision.FilesetResolver.forVisionTasks(`${CDN}/wasm`);
-  const make = async (Cls, opts) => {
-    try { return await Cls.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: 'GPU' } }); }
-    catch (e) { console.warn('GPU failed, using CPU', e); return await Cls.createFromOptions(files, { ...opts, baseOptions: { ...opts.baseOptions, delegate: 'CPU' } }); }
-  };
-  poseLM = await make(vision.PoseLandmarker, { baseOptions: { modelAssetPath: POSE_URL }, runningMode: 'VIDEO', numPoses: MAX_PEOPLE,
+async function loadModel(){
+  status('Loading…');
+  const vision = await import(`${LIB}/vision_bundle.mjs`);
+  const files = await vision.FilesetResolver.forVisionTasks(`${LIB}/wasm`);
+  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numPoses: MAX_PEOPLE,
     minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5 });
-  if (USE_FACE) faceLM = await make(vision.FaceLandmarker, { baseOptions: { modelAssetPath: FACE_URL }, runningMode: 'VIDEO', numFaces: MAX_PEOPLE,
-    minFaceDetectionConfidence: .5, minFacePresenceConfidence: .5, minTrackingConfidence: .5 });
+  try { landmarker = await vision.PoseLandmarker.createFromOptions(files, opts('GPU')); }
+  catch (e) { console.warn('GPU unavailable, using CPU', e); landmarker = await vision.PoseLandmarker.createFromOptions(files, opts('CPU')); }
 }
 let cams = [], camIdx = 0;
-async function startCamera(deviceId){
+async function startCamera(id){
   if (stream) stream.getTracks().forEach(s => s.stop());
-  const v = { width: { ideal: 1280 }, height: { ideal: 720 } };
-  stream = await navigator.mediaDevices.getUserMedia({ video: deviceId ? { ...v, deviceId: { exact: deviceId } } : { ...v, facingMode: 'user' }, audio: false });
+  const v = { width: { ideal: 640 }, height: { ideal: 360 } };
+  stream = await navigator.mediaDevices.getUserMedia({ video: id ? { ...v, deviceId: { exact: id } } : v, audio: false });
   video.srcObject = stream; await video.play(); lastVT = -1;
   cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
 }
-function launch(){ $('#start').style.display = 'none'; document.body.classList.add('running'); running = true; }
-function fullscreen(){ if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); }
-
+const fullscreen = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); };
+const launch = () => { $('#start').style.display = 'none'; document.body.classList.add('running'); running = true; };
 $('#go').onclick = async () => {
+  if (location.protocol === 'file:') { status('Open this with the START file in the folder (it starts a small local server), not by double-clicking index.html.'); return; }
   fullscreen();
-  try {
-    status('Asking for camera…');
-    await startCamera();
-    video.classList.remove('hidden');
-    if (!poseLM) await loadModels();
-    demo = false; status(''); launch();
-  } catch (e) {
-    console.error(e);
-    status('Could not start: ' + (e.message || e) + ' — check camera permission / internet, or try DEMO.');
-  }
+  try { status('Asking for camera…'); await startCamera(); if (!landmarker) await loadModel(); demo = false; status(''); launch(); }
+  catch (e) { console.error(e); status('Could not start: ' + (e.message || e)); }
 };
 $('#demoBtn').onclick = () => { fullscreen(); demo = true; launch(); };
-
 addEventListener('keydown', async e => {
   const key = e.key.toLowerCase();
-  if (key === 'escape') { running = false; document.body.classList.remove('running'); $('#start').style.display = 'flex'; }
+  if (key === 'escape') { running = false; document.body.classList.remove('running'); $('#start').style.display = 'flex'; return; }
   if (!running) return;
+  const t = performance.now() / 1000;
   if (key === 'f') document.fullscreenElement ? document.exitFullscreen() : fullscreen();
-  if (key === 'v') video.classList.toggle('hidden');
   if (key === 'l') showLabels = !showLabels;
-  if (key === 'h') showText = !showText;
   if (key === 'p') showFps = !showFps;
-  if (key === 'd') { demo = !demo; tracks.forEach(tr => { tr.seen = -99; }); }
-  if (key === 'n') { const t = performance.now() / 1000; tracks.forEach(tr => transform(tr, t)); }
+  if (key === 'n') tracks.forEach(tr => transform(tr, t));
+  if (key === 'd') { demo = !demo; tracks.forEach(tr => tr.seen = -99); }
   if (key === 'c' && cams.length > 1) { camIdx = (camIdx + 1) % cams.length; try { await startCamera(cams[camIdx].deviceId); } catch (err) { console.error(err); } }
 });
 </script>

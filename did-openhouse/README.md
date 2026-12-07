@@ -1,30 +1,24 @@
 # Open House Mirror — Diploma in Design
 
-An ethereal webcam installation for a TV. Drifting light motes gather into each person who steps in front of the camera.
-Each person gets their own identity (gamer headset, crown, wizard hat, halo + wings, hacker visor, horns, cat ears,
-astronaut helmet, frost crown, fairy antennae), each with its own particle element and colour drift. Every 10 seconds
-each person dissolves and changes into someone new.
+A minimal webcam installation for a TV. Each person who steps in becomes a figure made of small dots of light,
+with a thin line-drawn head-piece (gamer headset, crown, wizard hat, halo, visor, horns, cat ears, helmet, antennae).
+The colour slowly shifts. Every 10 seconds each person dissolves and changes into a new identity.
+Raising both hands above your head changes it straight away.
 
-## Run it
-1. Use a laptop with Chrome connected to the TV (HDMI) and a webcam (one on top of the TV works best).
-2. In this folder, run a local server (the camera needs `localhost` or `https`):
-   `python3 -m http.server 8000`, then open http://localhost:8000
-3. Click **START CAMERA**, allow the camera, then press **F** for fullscreen.
-   You need internet the first time so the AI models can download from Google's and jsDelivr's servers.
+It runs fully offline on this computer. The tracking library and AI model are in `lib/` and `models/`, and it uses the
+laptop's graphics chip.
 
-**DEMO** shows animated dancers without a camera, so you can test it on the TV.
+## Start
+- **Windows:** double-click `START (Windows).bat`. Your browser opens the mirror. Keep the black window open.
+- **Mac:** double-click `START (Mac).command`. The first time, macOS may block it: right-click it, choose Open, then click Open.
 
-## Interactions
-- Stand in front of the camera: particles gather into your body and you get an identity.
-- Stay a moment: you transform after `switch` seconds.
-- Raise both hands above your head: you transform straight away.
-- Move your hands: they paint with your element.
-- Open your mouth: you breathe your element out.
+Then click **START**, allow the camera, and press **F** for fullscreen. **DEMO** shows animated dancers without a camera.
+Do not open `index.html` directly. It needs the start file.
 
 ## Keys
-F fullscreen · V show/hide the faint camera image · L labels · C next camera · N transform everyone ·
-D demo dancers · H hide on-screen text · P fps · Esc back to the start screen
+F fullscreen · N transform everyone now · L labels on/off · C next camera · D demo · P show fps · Esc menu
 
-## URL options
-`?people=4` (max people) · `?switch=10` (seconds before a transformation) · `?face=0` (turn off the face mesh for slower laptops)
-`?motes=1400` (particle count) · `?model=full` (more accurate body tracking, slower) · `?title=...&sub=...` (on-screen text)
+## Options (add to the address, e.g. http://localhost:8000/?switch=8)
+`switch=10` seconds between transformations · `people=3` max people · `dots=260` dots per person · `title=...&sub=...`
+
+`full.html` is the earlier, heavier "ethereal" version. It needs internet and a strong laptop.
