@@ -37,7 +37,7 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 - **Energy Blast:** hold both hands together in front of you (a glowing ball charges, and the voice says "Charging up…"),
   then push and a beam fires: "Kaboom!"
 - **Big Heart:** curve both arms up so your hands meet on or above your head, elbows out to the sides, and hold for about
-  half a second. The heart outline draws itself while you hold, then it bursts. Cheering, clapping overhead, stretching
+  half a second. The heart outline draws itself while you hold, then it bursts and a pink pulse ripples across every cloud and sparkle on screen. Cheering, clapping overhead, stretching
   and crossed arms don't count. `node tools/heart-test.js` re-runs the detector tests (`?hearthold=0.4` makes it quicker).
 - **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
   bursts with confetti, "CONGRATS! BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
