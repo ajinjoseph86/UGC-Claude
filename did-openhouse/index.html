@@ -69,7 +69,17 @@ const MOVES = [
   { id: 'power',  name: 'POWER UP',     how: 'ARMS OUT WIDE' },
   { id: 'shock',  name: 'SHOCKWAVE',    how: 'FAST PUNCH' },
   { id: 'jump',   name: 'AIR TIME',     how: 'JUMP' },
+  { id: 'heart',  name: 'BIG HEART',    how: 'ARMS MAKE A HEART OVERHEAD' },
   { id: 'switch', name: 'TRANSFORM',    how: 'BOTH HANDS UP' },
+  { id: 'draw',   name: 'AIR DRAW',     how: 'ONE HAND UP, ONE DOWN' },
+  { id: 'splash', name: 'PAINT SPLASH', how: 'OPEN ARMS, THEN CLAP' },
+  { id: 'frame',  name: 'FRAME IT',     how: 'FRAME A SHOT WITH YOUR HANDS' },
+  { id: 'collab', name: 'COLLAB',       how: 'HIGH-FIVE A FRIEND' },
+];
+// the moves bar alternates between these two groups
+const GROUPS = [
+  { title: 'POWER MOVES',  ids: ['blast', 'power', 'shock', 'jump', 'switch'] },
+  { title: 'DESIGN MOVES', ids: ['draw', 'splash', 'frame', 'heart', 'collab'] },
 ];
 // What the cloud host says while nobody is in front of the screen
 const INVITES = [
@@ -81,7 +91,7 @@ const INVITES = [
   [TITLE, 'YOUR FUTURE STARTS HERE'],
 ];
 // Rotating tips while people are playing
-const TIPS = ['RAISE BOTH HANDS TO SWITCH YOUR SUPERPOWER', 'MOVE YOUR HANDS TO CREATE', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
+const TIPS = ['RAISE BOTH HANDS TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
 
 document.getElementById('mainT').textContent = TITLE;
 document.getElementById('subT').textContent = SUB;
@@ -201,6 +211,12 @@ function addBit(kind, x, y, hue, S, vx = 0, vy = 0){
   if (kind === 'bokeh') { b.size *= 1.8; b.decay *= .7; }
 }
 let lastFlow = null;
+function heartShape(c, x, y, s){ // classic parametric heart, s ≈ half-width
+  c.moveTo(x, y + s * .9);
+  for (let i = 1; i <= 32; i++) { const a = i / 32 * TAU, hx = 16 * Math.sin(a) ** 3, hy = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+    c.lineTo(x + hx / 16 * s, y - hy / 16 * s); }
+  c.closePath();
+}
 const FLAT = ['#ff4d5e', '#ffd23f', '#3ab0ff', '#ffffff'];
 function drawBits(k, t){
   for (let i = bits.length - 1; i >= 0; i--) {
@@ -233,6 +249,7 @@ function drawBits(k, t){
         ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + Math.cos(-Math.PI / 6) * r, b.y + Math.sin(-Math.PI / 6) * r); ctx.stroke(); break; }
       case 'bokeh': ctx.globalAlpha = a * .5; ctx.beginPath(); ctx.arc(b.x, b.y, s, 0, TAU); ctx.fillStyle = hsl(b.hue, 80, 75, .15); ctx.fill(); ctx.stroke(); break;
       case 'hex': ctx.beginPath(); for (let i = 0; i < 6; i++) { const an = b.rot + i * Math.PI / 3; i ? ctx.lineTo(b.x + Math.cos(an) * s * .7, b.y + Math.sin(an) * s * .7) : ctx.moveTo(b.x + Math.cos(an) * s * .7, b.y + Math.sin(an) * s * .7); } ctx.closePath(); ctx.stroke(); break;
+      case 'heart': ctx.fillStyle = hsl(b.hue, 90, 72); ctx.beginPath(); heartShape(ctx, b.x, b.y, s * .9); ctx.fill(); break;
       case 'star': ctx.beginPath(); for (let i = 0; i < 10; i++) { const an = b.rot + i * Math.PI / 5, r = i % 2 ? s * .35 : s * .8; i ? ctx.lineTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r) : ctx.moveTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r); } ctx.closePath(); ctx.fill(); break;
       case 'tile': ctx.beginPath(); ctx.moveTo(b.x, b.y - s * .5); ctx.lineTo(b.x + s, b.y); ctx.lineTo(b.x, b.y + s * .5); ctx.lineTo(b.x - s, b.y); ctx.closePath(); ctx.stroke(); break;
     }
@@ -553,11 +570,23 @@ function gestures(tr, t, k, dt){
   // energy blast
   const close = ok(15) && ok(16) && dist(P[15], P[16]) < sw * .6;
   const hm = { x: (P[15].x + P[16].x) / 2, y: (P[15].y + P[16].y) / 2 };
-  if (close) {
+  const overHead = close && hm.y < tr.head.y - tr.head.u * .25;
+  if (overHead) {
+    tr.heart = (tr.heart || 0) + dt; tr.charge = Math.max(0, tr.charge - dt * 3);
+    if (Math.random() < .5 * k) addBit('heart', hm.x + rnd(-1, 1) * sw * .4, hm.y, 340 + rnd(-15, 15), S, 0, -8);
+    if (tr.heart > .5 && !tr.hearted) {
+      tr.hearted = true; hudHit('heart'); sfx('heart'); flashA = Math.max(flashA, .15);
+      const cx = tr.head.x, cy = (tr.head.y + hm.y) / 2;
+      blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S, size: sw * .9, dur: 2.2 });
+      for (let n = 0; n < 40; n++) { const a = rnd(0, TAU); addBit('heart', cx + Math.cos(a) * sw * .6, cy + Math.sin(a) * sw * .6, 330 + rnd(-25, 25), S * rnd(.8, 1.6), Math.cos(a) * 25, Math.sin(a) * 25 - 10); }
+      pop('SPREAD THE LOVE!', tr.head.x, tr.head.y + tr.head.u * 1.6, 340);
+    }
+  } else { tr.heart = 0; if (!close) tr.hearted = false; }
+  if (close && !overHead) {
     tr.charge = Math.min(1, tr.charge + dt / 1.1); tr.chargeAt = hm;
     if (Math.random() < tr.charge * 1.5 * k) { const a = rnd(0, TAU), r = sw * rnd(.5, 1); addBit('spark', hm.x + Math.cos(a) * r, hm.y + Math.sin(a) * r, hue + 180, S * .7, -Math.cos(a) * 20, -Math.sin(a) * 20); }
     if (tr.charge > .6 && midSp > .12) fire(tr, t, hue, sw);
-  } else if (tr.charge > .4) fire(tr, t, hue, sw);
+  } else if (tr.charge > .4 && !overHead) fire(tr, t, hue, sw);
   else tr.charge = Math.max(0, tr.charge - dt * 2);
   STATS.charge = Math.max(STATS.charge, tr.charge);
   // jump → ground slam
@@ -579,6 +608,7 @@ function gestures(tr, t, k, dt){
   if (tr.aura >= 1 && !tr.powered) { tr.powered = true; pop('POWER UP!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue); sfx('power'); hudHit('power'); flashA = Math.max(flashA, .25); shake = Math.max(shake, 8); }
   if (tr.aura < .3) tr.powered = false;
   STATS.aura = Math.max(STATS.aura, tr.aura);
+  designMoves(tr, t, k, dt, sw, close);
   return close;
 }
 function fire(tr, t, hue, sw){
@@ -623,6 +653,10 @@ function blastsCloud(t){
         cctx.globalAlpha = .28 * f; cctx.drawImage(puff(b.hue + i * 2), b.x + b.dx * L * s - r, b.y + b.dy * L * s - r, r * 2, r * 2); }
     } else if (b.type === 'radial') {
       const r = b.S * 140 * b.power * (1 + age * 3); cctx.globalAlpha = .55 * f; cctx.drawImage(puff(b.hue), b.x - r, b.y - r, r * 2, r * 2);
+    } else if (b.type === 'heart') {
+      const sc = b.size * (1 + age * .9);
+      for (let i = 0; i < 4; i++) { const a = rnd(0, TAU), hx = 16 * Math.sin(a) ** 3, hy = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+        addSmoke(b.x + hx / 16 * sc, b.y - hy / 16 * sc, 335 + rnd(-20, 20), b.S, 0, -1, 1.1 * f); }
     } else if (b.type === 'ground') {
       for (let i = 0; i < 6; i++) { const a = rnd(0, TAU), rx = b.S * (40 + age * 520); addSmoke(b.x + Math.cos(a) * rx, b.y + Math.sin(a) * rx * .15, b.hue, b.S, 0, -2, .9 * f); }
     } else if (b.type === 'ring') {
@@ -648,6 +682,11 @@ function blastsCrisp(t){
       for (const [w, a] of [[30, .25], [8, .9]]) { ctx.strokeStyle = hsl(b.hue, 100, 85, a * f); ctx.lineWidth = w * b.S * f; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, TAU); ctx.stroke(); }
     } else if (b.type === 'ring') {
       ctx.strokeStyle = hsl(b.hue, 100, 85, f); ctx.lineWidth = 3 * b.S * f; ctx.beginPath(); ctx.arc(b.x, b.y, b.S * (20 + age * 260), 0, TAU); ctx.stroke();
+    } else if (b.type === 'heart') {
+      const sc = b.size * (1 + age * .9) * (1 + Math.sin(age * 14) * .04 * f);
+      ctx.lineJoin = 'round';
+      for (const [w, a] of [[22, .18], [9, .45], [3, 1]]) { ctx.strokeStyle = hsl(b.hue, 95, 80, a * f); ctx.lineWidth = w * b.S * (.5 + f * .5); ctx.beginPath(); heartShape(ctx, b.x, b.y, sc); ctx.stroke(); }
+      ctx.fillStyle = hsl(b.hue, 95, 70, .12 * f); ctx.beginPath(); heartShape(ctx, b.x, b.y, sc); ctx.fill();
     } else if (b.type === 'ground') {
       const rx = b.S * (40 + age * 520);
       ctx.strokeStyle = hsl(b.hue, 100, 85, f); ctx.lineWidth = 4 * b.S * f; ctx.beginPath(); ctx.ellipse(b.x, b.y, rx, rx * .15, 0, 0, TAU); ctx.stroke();
@@ -729,6 +768,10 @@ function sfx(name, arg){
     case 'jump': { const o = tone(90, .7, 'sine', .6); o && o.frequency.exponentialRampToValueAtTime(28, now + .6); noiseHit(.5, 600, 80, .3, 'lowpass'); break; }
     case 'power': [0, 4, 7, 11, 14, 19].forEach((s, i) => tone(mtof(60 + s), 2.8, 'sawtooth', .025, i * .05, .3)); noiseHit(1.6, 200, 6000, .16); break;
     case 'collab': [0, 4, 7, 12, 16, 19].forEach((s, i) => tone(mtof(64 + s), 2.2, 'sine', .09, i * .05)); break;
+    case 'draw': tone(mtof(84), 1.2, 'sine', .06); tone(mtof(91), 1.2, 'sine', .04, .08); break;
+    case 'splash': noiseHit(.6, 1800, 150, .45, 'lowpass'); { const o = tone(300, .25, 'sine', .35); o && o.frequency.exponentialRampToValueAtTime(70, now + .2); } [0, 4, 7].forEach((s, i) => tone(mtof(64 + s), 1.2, 'triangle', .05, .05 + i * .04)); break;
+    case 'shutter': noiseHit(.06, 5000, 7000, .35, 'highpass'); setTimeout(() => noiseHit(.08, 3000, 5000, .3, 'highpass'), 90); tone(mtof(88), 1.5, 'sine', .05, .2); break;
+    case 'heart': [0, 4, 7, 11, 14, 16].forEach((s, i) => tone(mtof(72 + s), 2.6, 'sine', .09, i * .07)); tone(mtof(96), 2, 'triangle', .03, .4); break;
     case 'invite': tone(mtof(arg), 3, 'sine', .05, 0, .4); tone(mtof(arg + 7), 3, 'sine', .03, .15, .4); break;
   }
 }
@@ -749,9 +792,111 @@ function audioUpdate(t){
 }
 
 // =====================================================================================
+//  DESIGN MOVES — air draw (one hand up), paint splash (clap), frame it (hands frame a shot)
+// =====================================================================================
+const strokes = [], splats = [], gallery = [];
+let pendingShot = null, shotCount = 0;
+function designMoves(tr, t, k, dt, sw, close){
+  const P = tr.pts, ok = i => P[i].v > .5, hue = personHue(tr, t), shY = (P[11].y + P[12].y) / 2;
+  if (!ok(15) || !ok(16)) { endStroke(tr, t); return; }
+  // AIR DRAW: one hand raised above the shoulders, the other hand down
+  let drawHand = -1;
+  for (const [a, b] of [[15, 16], [16, 15]]) if (P[a].y < shY - sw * .2 && P[b].y > shY + sw * .5) drawHand = a;
+  tr.drawHold = drawHand >= 0 && drawHand === tr.drawHandLast ? (tr.drawHold || 0) + dt : 0; tr.drawHandLast = drawHand;
+  if (tr.drawHold > .3) {
+    if (!tr.stroke) { tr.stroke = { pts: [], hue: hue + rnd(-30, 30), end: 0, active: true, w: Math.max(2, tr.S * 3) }; strokes.push(tr.stroke); if (strokes.length > 30) strokes.shift(); hudHit('draw'); sfx('draw'); }
+    const w = P[drawHand], L = tr.stroke.pts[tr.stroke.pts.length - 1];
+    if (!L || dist(L, w) > 3) tr.stroke.pts.push({ x: w.x, y: w.y });
+  } else endStroke(tr, t);
+  // PAINT SPLASH: hands wide apart, then a quick clap
+  const d = dist(P[15], P[16]);
+  if (d > sw * .9) tr.wideT = t;
+  if (d < sw * .35 && t - (tr.wideT ?? -9) < .4 && t - (tr.clapT ?? -9) > 1) {
+    tr.clapT = t; hudHit('splash'); sfx('splash'); shake = Math.max(shake, 6);
+    const m = { x: (P[15].x + P[16].x) / 2, y: (P[15].y + P[16].y) / 2 };
+    splat(m.x, m.y, sw * .35);
+    for (let i = 0; i < 4; i++) { const a = rnd(0, TAU), r = sw * rnd(.8, 2.4); splat(m.x + Math.cos(a) * r, m.y + Math.sin(a) * r * .7, sw * rnd(.1, .22)); }
+    pop('SPLASH!', tr.head.x, tr.head.y + tr.head.u * 1.6, 50);
+  }
+  // FRAME IT: both hands at face/chest height, a frame-width apart, held still
+  const hy = (P[15].y + P[16].y) / 2;
+  const framing = !close && d > sw * .9 && d < sw * 2.2 && Math.abs(P[15].y - P[16].y) < sw * .35 && hy > tr.head.y - tr.head.u && hy < shY + sw * .3;
+  tr.frameHold = framing ? (tr.frameHold || 0) + dt : 0;
+  if (framing) {
+    const x0 = Math.min(P[15].x, P[16].x), x1 = Math.max(P[15].x, P[16].x), h = (x1 - x0) * .75, y0 = hy - h / 2, p = clamp(tr.frameHold / .9, 0, 1), L = (x1 - x0) * .18;
+    ctx.strokeStyle = `rgba(255,255,255,${.4 + p * .6})`; ctx.lineWidth = 2 + p * 2; ctx.beginPath();
+    for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y0 + h, 1, -1], [x1, y0 + h, -1, -1]]) { ctx.moveTo(cx, cy + sy * L); ctx.lineTo(cx, cy); ctx.lineTo(cx + sx * L, cy); }
+    ctx.stroke(); ctx.beginPath(); ctx.arc((x0 + x1) / 2, hy, 10, -Math.PI / 2, -Math.PI / 2 + TAU * p); ctx.stroke();
+    if (tr.frameHold > .9 && t - (tr.shotT ?? -9) > 3) { tr.shotT = t; pendingShot = { x: x0, y: y0, w: x1 - x0, h, hue }; hudHit('frame'); sfx('shutter'); flashA = Math.max(flashA, .6); }
+  }
+}
+function endStroke(tr, t){ if (tr.stroke) { tr.stroke.active = false; tr.stroke.end = t; tr.stroke = null; } }
+function splat(x, y, r){
+  const col = pick(FLAT.slice(0, 3).concat(['#ff7ad9', '#7dffb3']));
+  splats.push({ x, y, r, col, t0: performance.now() / 1000, rot: rnd(0, TAU),
+    blobs: Array.from({ length: 9 }, () => { const a = rnd(0, TAU), dd = r * rnd(.7, 1.6); return { dx: Math.cos(a) * dd, dy: Math.sin(a) * dd, r: r * rnd(.08, .28) }; }),
+    drips: Array.from({ length: 3 }, () => ({ dx: rnd(-.6, .6) * r, len: r * rnd(.8, 2.2), w: r * rnd(.08, .16) })) });
+  if (splats.length > 40) splats.shift();
+}
+function drawStrokes(t){
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = ctx.lineJoin = 'round';
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    const s = strokes[i], a = s.active ? 1 : clamp(1 - (t - s.end) / 7, 0, 1);
+    if (a <= 0) { strokes.splice(i, 1); continue; }
+    if (s.pts.length < 2) continue;
+    for (const [m, al, l] of [[5, .12, 65], [2.2, .35, 75], [1, 1, 92]]) {
+      ctx.strokeStyle = hsl(s.hue, 95, l, al * a); ctx.lineWidth = s.w * m; ctx.beginPath(); ctx.moveTo(s.pts[0].x, s.pts[0].y);
+      for (let j = 1; j < s.pts.length - 1; j++) { const p = s.pts[j], q = s.pts[j + 1]; ctx.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2); }
+      ctx.stroke();
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+function drawSplats(t){
+  for (let i = splats.length - 1; i >= 0; i--) {
+    const s = splats[i], age = t - s.t0, a = clamp(1 - (age - 1.8) / 1.2, 0, 1);
+    if (a <= 0) { splats.splice(i, 1); continue; }
+    const sc = age < .12 ? age / .12 * 1.15 : age < .2 ? 1.15 - (age - .12) / .08 * .15 : 1;
+    ctx.globalAlpha = a * .72; ctx.fillStyle = s.col;
+    ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.rot); ctx.scale(sc, sc); ctx.beginPath();
+    ctx.ellipse(0, 0, s.r, s.r * .85, 0, 0, TAU);
+    for (const b of s.blobs) { ctx.moveTo(b.dx + b.r, b.dy); ctx.arc(b.dx, b.dy, b.r, 0, TAU); }
+    ctx.fill(); ctx.restore();
+    ctx.beginPath(); // drips run straight down
+    for (const d of s.drips) { const L = d.len * clamp(age / 1.6, 0, 1); ctx.roundRect(s.x + d.dx - d.w / 2, s.y, d.w, L + s.r * .3, d.w / 2); ctx.moveTo(s.x + d.dx + d.w * .7, s.y + L + s.r * .3); ctx.arc(s.x + d.dx, s.y + L + s.r * .3, d.w * .7, 0, TAU); }
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function takeShot(t){
+  if (!pendingShot) return;
+  const s = pendingShot; pendingShot = null;
+  const c = document.createElement('canvas'), pw = 240, ph = Math.round(pw * s.h / s.w);
+  c.width = pw + 24; c.height = ph + 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(cv, s.x, s.y, s.w, s.h, 12, 12, pw, ph);
+  shotCount++;
+  g.fillStyle = '#333'; g.font = 'italic 600 15px Georgia,serif'; g.textAlign = 'center';
+  g.fillText(`Future Designer #${shotCount}`, c.width / 2, ph + 44);
+  gallery.unshift({ c, t0: t, from: s, rot: rnd(-.12, .12) }); if (gallery.length > 4) gallery.pop();
+}
+function drawGallery(t){
+  const pw = clamp(W * .1, 110, 220), top = HUD_H() + 10;
+  gallery.forEach((g, i) => {
+    const ph = pw * g.c.height / g.c.width, tx = W - pw / 2 - 24, ty = top + ph / 2 + i * (ph * .78), p = smooth(clamp((t - g.t0) / .9, 0, 1));
+    const fx = g.from.x + g.from.w / 2, fy = g.from.y + g.from.h / 2, fw = g.from.w * 1.1;
+    const x = fx + (tx - fx) * p, y = fy + (ty - fy) * p - Math.sin(p * Math.PI) * 80, w = fw + (pw - fw) * p;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(g.rot * p + (1 - p) * .3); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 20;
+    ctx.drawImage(g.c, -w / 2, -w * g.c.height / g.c.width / 2, w, w * g.c.height / g.c.width); ctx.restore();
+  });
+}
+
+// =====================================================================================
 //  MOVES BAR — five outline pictograms across the top that light up when performed
 // =====================================================================================
 const hudHits = {};
+let hudPage = 0, hudPageT = 0;
 const hudHit = id => hudHits[id] = performance.now() / 1000;
 const HUD_H = () => clamp(H * .14, 84, 160);
 function drawPicto(id, x, y, s){
@@ -772,6 +917,19 @@ function drawPicto(id, x, y, s){
     case 'jump': head(0, -.44); ctx.moveTo(0, -.36); ctx.lineTo(0, -.08); ctx.moveTo(0, -.3); ctx.lineTo(-.2, -.46); ctx.moveTo(0, -.3); ctx.lineTo(.2, -.46);
       ctx.moveTo(0, -.08); ctx.lineTo(-.13, .05); ctx.lineTo(-.05, .16); ctx.moveTo(0, -.08); ctx.lineTo(.13, .05); ctx.lineTo(.05, .16);
       ctx.moveTo(-.4, .42); ctx.lineTo(.4, .42); ctx.moveTo(-.12, .3); ctx.lineTo(-.12, .36); ctx.moveTo(.12, .3); ctx.lineTo(.12, .36); break;
+    case 'heart': head(0, -.2); ctx.moveTo(0, -.12); ctx.lineTo(0, .12); legs(0, .12);
+      ctx.moveTo(-.12, -.06); ctx.bezierCurveTo(-.38, -.2, -.3, -.5, -.02, -.4); ctx.moveTo(.12, -.06); ctx.bezierCurveTo(.38, -.2, .3, -.5, .02, -.4);
+      ctx.moveTo(-.02, -.4); ctx.lineTo(0, -.36); ctx.lineTo(.02, -.4); break;
+    case 'draw': head(-.2, -.36); ctx.moveTo(-.2, -.28); ctx.lineTo(-.2, .04); legs(-.2, .04); ctx.moveTo(-.2, -.2); ctx.lineTo(-.02, -.44); ctx.moveTo(-.2, -.2); ctx.lineTo(-.32, .0);
+      ctx.moveTo(-.02, -.44); ctx.bezierCurveTo(.12, -.6, .2, -.2, .3, -.36); ctx.bezierCurveTo(.38, -.5, .45, -.3, .48, -.4); break;
+    case 'splash': ctx.moveTo(.16, -.08); ctx.arc(0, -.08, .16, 0, TAU);
+      for (let i = 0; i < 7; i++) { const a = i * TAU / 7 + .3, r = .27 + (i % 2) * .08, cr = .035 + (i % 3) * .015; ctx.moveTo(Math.cos(a) * r + cr, -.08 + Math.sin(a) * r); ctx.arc(Math.cos(a) * r, -.08 + Math.sin(a) * r, cr, 0, TAU); }
+      ctx.moveTo(-.05, .08); ctx.lineTo(-.05, .3); ctx.moveTo(.06, .08); ctx.lineTo(.06, .2); break;
+    case 'frame': head(0, -.12); ctx.moveTo(-.12, .12); ctx.quadraticCurveTo(0, -.02, .12, .12);
+      for (const [cx, cy, sx, sy] of [[-.32, -.36, 1, 1], [.32, -.36, -1, 1], [-.32, .2, 1, -1], [.32, .2, -1, -1]]) { ctx.moveTo(cx, cy + sy * .12); ctx.lineTo(cx, cy); ctx.lineTo(cx + sx * .12, cy); } break;
+    case 'collab': head(-.28, -.36); ctx.moveTo(-.28, -.28); ctx.lineTo(-.28, .04); legs(-.28, .04); ctx.moveTo(-.28, -.2); ctx.lineTo(-.04, -.38);
+      head(.28, -.36); ctx.moveTo(.28, -.28); ctx.lineTo(.28, .04); legs(.28, .04); ctx.moveTo(.28, -.2); ctx.lineTo(.04, -.38);
+      for (let i = 0; i < 6; i++) { const a = i * TAU / 6; ctx.moveTo(Math.cos(a) * .05, -.42 + Math.sin(a) * .05); ctx.lineTo(Math.cos(a) * .11, -.42 + Math.sin(a) * .11); } break;
     case 'switch': head(0, -.28); ctx.moveTo(0, -.2); ctx.lineTo(0, .1); legs(0, .1); ctx.moveTo(0, -.14); ctx.lineTo(-.22, -.42); ctx.moveTo(0, -.14); ctx.lineTo(.22, -.42);
       for (let i = 0; i < 8; i++) { const an = i * Math.PI / 4, r = i % 2 ? .04 : .11; i ? ctx.lineTo(Math.cos(an) * r, -.5 + Math.sin(an) * r) : ctx.moveTo(Math.cos(an) * r, -.5 + Math.sin(an) * r); } ctx.closePath(); break;
   }
@@ -779,9 +937,17 @@ function drawPicto(id, x, y, s){
 }
 function drawHUD(t){
   if (!showText || !running) return;
-  const n = MOVES.length, hh = HUD_H(), cw = clamp(W * .09, 110, 200), x0 = W / 2 - cw * n / 2, ps = hh * .5, py = hh * .1 + ps * .5;
-  const dim = tracks.length ? 1 : .55, hue = pal(0, t);
-  MOVES.forEach((m, i) => {
+  let want = Math.floor(t / 9) % GROUPS.length;
+  const recent = Object.entries(hudHits).filter(([, tt]) => t - tt < 3.5).sort((a, b) => b[1] - a[1])[0];
+  if (recent) want = GROUPS.findIndex(g => g.ids.includes(recent[0]));
+  if (STATS.charge > .05 || STATS.aura > .05) want = 0;
+  if (want !== hudPage) { hudPage = want; hudPageT = t; }
+  const group = GROUPS[hudPage], moves = group.ids.map(id => MOVES.find(m => m.id === id)), fadeIn = clamp((t - hudPageT) / .5, 0, 1);
+  const n = moves.length, hh = HUD_H(), cw = clamp(W * .09, 110, 200), x0 = W / 2 - cw * n / 2, ps = hh * .5, py = hh * .1 + ps * .5;
+  const dim = (tracks.length ? 1 : .55) * fadeIn, hue = pal(0, t);
+  { const fs = clamp(cw * .075, 9, 13); ctx.globalAlpha = .5 * dim; ctx.fillStyle = '#fff'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.font = `600 ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .35}px`; ctx.fillText(group.title, x0 - fs, py); }
+  moves.forEach((m, i) => {
     const cx = x0 + cw * (i + .5), since = t - (hudHits[m.id] ?? -9), glow = clamp(1 - since / 1.6, 0, 1);
     const prog = m.id === 'blast' ? STATS.charge : m.id === 'power' ? STATS.aura : 0, lit = Math.max(glow, prog);
     if (lit > 0) { const r = ps * (.7 + glow * .5); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = lit * .8; ctx.drawImage(spark(hue), cx - r, py - r, r * 2, r * 2); ctx.globalCompositeOperation = 'source-over'; }
@@ -806,7 +972,7 @@ function collabs(t, k){
       const p = A.pts[a], q = B.pts[b];
       if (p.v < .5 || q.v < .5 || dist(p, q) > Math.max(50, W * .05)) continue;
       const m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
-      if (t - A.collab > 1.5) { sfx('collab'); for (let n = 0; n < 30; n++) addBit('spark', m.x, m.y, rnd(0, 360), (A.S + B.S) / 2); for (let n = 0; n < 12; n++) addSmoke(m.x, m.y, rnd(0, 360), A.S, rnd(-6, 6), rnd(-6, 6), 1.5); }
+      if (t - A.collab > 1.5) { sfx('collab'); hudHit('collab'); for (let n = 0; n < 30; n++) addBit('spark', m.x, m.y, rnd(0, 360), (A.S + B.S) / 2); for (let n = 0; n < 12; n++) addSmoke(m.x, m.y, rnd(0, 360), A.S, rnd(-6, 6), rnd(-6, 6), 1.5); }
       A.collab = B.collab = t; A.collabAt = m;
       const hA = A.head, hB = B.head;
       ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(hA.x, hA.y);
@@ -884,7 +1050,7 @@ function drawUI(t){
   const f = clamp(W / 100, 10, 16);
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
   ctx.font = `300 ${f}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${f * .5}px`;
-  ctx.globalAlpha = .6; ctx.fillText(TITLE, f * 2, f * 2.6); ctx.globalAlpha = .3; ctx.fillText(SUB, f * 2, f * 4.3);
+  ctx.globalAlpha = .6; ctx.fillText(TITLE, f * 2, H - f * 3.9); ctx.globalAlpha = .3; ctx.fillText(SUB, f * 2, H - f * 2.2);
   if (tracks.length) {
     const tip = TIPS[Math.floor(t / 6) % TIPS.length], ph = (t / 6) % 1;
     ctx.globalAlpha = Math.min(1, Math.sin(ph * Math.PI) * 2) * .6; ctx.textAlign = 'center';
@@ -942,6 +1108,10 @@ function frame(now){
   collabs(t, k);
   drawBits(k, t);
   blastsCrisp(t);
+  drawSplats(t);
+  drawStrokes(t);
+  takeShot(t);
+  drawGallery(t);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (flashA > 0) { ctx.globalAlpha = flashA; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; flashA = Math.max(0, flashA - .04 * k); }
   drawPops(t);
@@ -970,6 +1140,11 @@ function demoPeople(t){
     let eL = limb(sL, aL, .12), eR = limb(sR, aR, .12), wL = limb(eL, aL + .4, .11), wR = limb(eR, aR - .4, .11);
     const g = (t + k * 3.3) % 10;
     if (g < 1.6) { const hx = x0 + .1; eL = { x: x0 + .09, y: .56 }; eR = { x: x0 + .03, y: .57 }; wL = { x: hx + .008, y: .53 }; wR = { x: hx - .008, y: .535 }; } // charge an energy blast
+    else if (g > 1.8 && g < 3) { eL = { x: sL.x + .06, y: .33 }; wL = { x: sL.x + .1 + Math.cos(t * 5) * .05, y: .24 + Math.sin(t * 5) * .06 }; eR = { x: sR.x - .01, y: .55 }; wR = { x: sR.x - .02, y: .64 }; } // air draw
+    else if (g > 7.8 && g < 8.2) { eL = { x: sL.x + .06, y: .5 }; eR = { x: sR.x - .06, y: .5 }; wL = { x: x0 + .12, y: .5 }; wR = { x: x0 - .12, y: .5 }; } // open arms…
+    else if (g >= 8.2 && g < 8.6) { eL = { x: sL.x + .03, y: .53 }; eR = { x: sR.x - .03, y: .53 }; wL = { x: x0 + .005, y: .5 }; wR = { x: x0 - .005, y: .5 }; } // …clap
+    else if (g > 8.8 && g < 9.95) { eL = { x: sL.x + .05, y: .4 }; eR = { x: sR.x - .05, y: .4 }; wL = { x: x0 + .07, y: .3 }; wR = { x: x0 - .07, y: .31 }; } // frame it
+    else if (g > 3.2 && g < 4.6) { eL = { x: sL.x + .06, y: .3 }; eR = { x: sR.x - .06, y: .3 }; wL = { x: x0 + .006, y: .2 }; wR = { x: x0 - .006, y: .2 }; } // heart overhead
     else if (g > 5 && g < 7.6) { eL = { x: sL.x + .065, y: .45 }; eR = { x: sR.x - .065, y: .45 }; wL = { x: sL.x + .13, y: .44 }; wR = { x: sR.x - .13, y: .44 }; } // arms wide: power up
     set(13, eL.x, eL.y); set(14, eR.x, eR.y); set(15, wL.x, wL.y); set(16, wR.x, wR.y);
     const hL = { x: x0 + .045, y: .67 }, hR = { x: x0 - .045, y: .67 }; set(23, hL.x, hL.y); set(24, hR.x, hR.y);

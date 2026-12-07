@@ -25,20 +25,30 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 | XR Designer | VR goggles + signal | hexagons |
 | Brand Designer | spinning star logo | stars |
 
-**Moves bar:** five outline pictograms across the top show the power moves and light up when someone does one.
-The Energy Blast and Power Up rings fill as you charge.
 
 - Stay a while → a new superpower every 12 s, with a flash of light
 - Raise both hands → switch superpower now
 - High-five a friend → "COLLAB MODE" light bridge
 - The whole scene slowly drifts through light palettes (dawn, aurora, sunset, ocean, dusk)
 
-**Power moves**
-- **Energy blast:** hold both hands together (a glowing ball charges up), then push or pull them apart. A beam fires
-  in that direction, or bursts towards the screen if you push straight at the camera.
+**Moves bar:** outline pictograms across the top show the moves and light up when someone does one. The bar alternates
+between two groups and jumps to whichever group was just used.
+
+*Power moves*
+- **Energy Blast:** hold both hands together in front of you (a glowing ball charges), then push or pull them apart and a beam fires.
+  Push straight at the camera and it bursts towards the screen.
+- **Power Up:** hold both arms out wide until the aura fills.
 - **Shockwave:** a fast punch or swipe.
-- **Air time:** jump, and the ground slams.
-- **Power up:** hold both arms out wide until the aura fills.
+- **Air Time:** jump, and the ground slams.
+- **Transform:** both hands up gives you a new superpower.
+
+*Design moves*
+- **Air Draw:** raise one hand with the other down, and you draw glowing lines in the air (they fade after a few seconds).
+- **Paint Splash:** open your arms, then clap. Bold paint splats burst out with drips.
+- **Frame It:** frame a shot with both hands at face height and hold still. The camera clicks and a polaroid of your
+  light-self ("Future Designer #12") flies into the gallery on the right.
+- **Big Heart:** curve both arms over your head with your hands touching. You get a giant glowing heart and "SPREAD THE LOVE!".
+- **Collab:** high-five a friend.
 
 **Live sound** (generated in real time, no audio files): an ambient pad that changes chord with the light, whooshes
 and chimes that follow your hands (higher hands play higher notes), a rising hum while charging, and a hit for every
