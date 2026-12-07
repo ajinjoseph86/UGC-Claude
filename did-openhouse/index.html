@@ -29,7 +29,7 @@
   <p>DISCOVER YOUR DESIGN SUPERPOWER</p>
   <div class="row"><button id="go">START</button><button id="demoBtn">DEMO</button></div>
   <div id="status"></div>
-  <div id="keys">F fullscreen · M sound on/off · V voice on/off · N new superpower for everyone · L labels · H hide text · C next camera · D demo people · G start game · [ ] crowd filter · P fps · Esc menu</div>
+  <div id="keys">F fullscreen · M sound on/off · V voice on/off · B jump music on/off · N new superpower for everyone · L labels · H hide text · C next camera · D demo people · G start game · [ ] crowd filter · P fps · Esc menu</div>
 </div>
 <script type="module">
 // =====================================================================================
@@ -838,7 +838,7 @@ function sfx(name, arg){
     case 'shock': noiseHit(.35, 700, 3500, .16); tone(mtof(arg), .7, 'triangle', .06); break;
     case 'jump': { const o = tone(90, .7, 'sine', .6); o && o.frequency.exponentialRampToValueAtTime(28, now + .6); noiseHit(.5, 600, 80, .3, 'lowpass');
       const n = Math.min(arg || 1, 15) - 1; tone(mtof(64 + 12 * Math.floor(n / 5) + SCALE[n % 5]), .6, 'triangle', .09, .02); break; }
-    case 'bubble': { const n = Math.min(arg || 1, 15) - 1, b = tone(mtof(60 + 12 * Math.floor(n / 5) + SCALE[n % 5]), .35, 'sine', .14); b && b.frequency.exponentialRampToValueAtTime(mtof(72 + 12 * Math.floor(n / 5) + SCALE[n % 5]), now + .12); break; }   // "bloop" rising each jump
+    case 'bubble': { const n = Math.min(arg || 1, 12) - 1, c = MUS.chords[musBar()], m = c[n % 3] + 12 * Math.floor(n / 3) - 12, b = tone(mtof(m - 5), .35, 'sine', .16); b && b.frequency.exponentialRampToValueAtTime(mtof(m), now + .08); tone(mtof(m + 12), .25, 'triangle', .04, .02); break; }   // "bloop" rising each jump
     case 'burst': noiseHit(.25, 6000, 2000, .4, 'highpass'); { const o = tone(900, .15, 'sine', .3); o && o.frequency.exponentialRampToValueAtTime(150, now + .12); }
       [[0, .15], [4, .27], [7, .39], [12, .51], [16, .63], [19, .75], [24, .87]].forEach(([s, d]) => tone(mtof(72 + s), 1, 'triangle', .06, d)); [0, 4, 7, 12].forEach(s => tone(mtof(60 + s), 2.4, 'sine', .06, .9)); break;
     case 'shake': [0, 4, 7, 12].forEach((s, i) => tone(mtof(60 + s), 2, 'sine', .08, i * .09)); tone(mtof(84), 1.2, 'triangle', .04, .4); break;
@@ -862,13 +862,66 @@ function sfx(name, arg){
     case 'invite': tone(mtof(arg), 3, 'sine', .05, 0, .4); tone(mtof(arg + 7), 3, 'sine', .03, .15, .4); break;
   }
 }
+// =====================================================================================
+//  JUMP MUSIC — a bouncy little band (drums, bass, chords, melody) that plays while anyone is jumping
+//  and fades out when everyone stops. All synthesised live; 4-bar loop C – G – Am – F at 118 BPM.
+// =====================================================================================
+const MUSIC_ON = URLP.get('music') !== '0';
+const MUS = {
+  bpm: 118, step: 0, next: 0, level: 0, activeUntil: 0, on: MUSIC_ON,
+  roots: [48, 43, 45, 41],                                                   // C  G  Am  F
+  chords: [[60, 64, 67], [59, 62, 67], [60, 64, 69], [60, 65, 69]],
+  pads: [[48, 55, 60, 64, 67], [43, 50, 55, 59, 62], [45, 52, 57, 60, 64], [41, 48, 53, 57, 60]],
+  tune: [                                                                    // 16 sixteenths per bar, 0 = rest
+    [72, 0, 72, 76, 0, 79, 0, 76, 0, 72, 0, 0, 74, 0, 76, 0],
+    [74, 0, 74, 79, 0, 83, 0, 79, 0, 74, 0, 0, 71, 0, 74, 0],
+    [76, 0, 76, 72, 0, 69, 0, 72, 0, 76, 0, 0, 79, 0, 76, 0],
+    [77, 0, 76, 74, 0, 72, 0, 69, 0, 72, 0, 74, 76, 0, 74, 0],
+  ],
+};
+const musBar = () => Math.floor(MUS.step / 16) % 4;
+function mTone(f, at, dur, type, vol, f1){
+  const ac = AU.ac, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, at); if (f1) o.frequency.exponentialRampToValueAtTime(f1, at + dur * .6);
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .005); g.gain.exponentialRampToValueAtTime(.0001, at + dur);
+  o.connect(g); g.connect(AU.musG); o.start(at); o.stop(at + dur + .05);
+}
+function mNoise(at, dur, f, type, vol){
+  const ac = AU.ac, s = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = AU.noiseBuf; fl.type = type; fl.frequency.value = f;
+  g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(.0001, at + dur);
+  s.connect(fl); fl.connect(g); g.connect(AU.musG); s.start(at, Math.random()); s.stop(at + dur + .05);
+}
+function musicStep(at, st){
+  const s = st % 16, bar = Math.floor(st / 16) % 4, root = MUS.roots[bar];
+  if (s % 4 === 0) mTone(150, at, .3, 'sine', .9, 42);                                     // kick (four on the floor)
+  if (s === 4 || s === 12) { mNoise(at, .18, 1800, 'bandpass', .55); mTone(220, at, .08, 'triangle', .15); }  // clap
+  if (s % 2 === 0) mNoise(at, s % 4 === 2 ? .09 : .035, 8000, 'highpass', s % 4 === 2 ? .18 : .09);  // hats (open on the off-beat)
+  if ([0, 3, 6, 8, 11, 14].includes(s)) mTone(mtof(root - 12 + (s === 6 || s === 14 ? 12 : 0)), at, .22, 'sawtooth', .16);  // bass
+  if (s % 4 === 2) MUS.chords[bar].forEach(m => mTone(mtof(m), at, .18, 'triangle', .05));  // chord stabs on the off-beats
+  const m = MUS.tune[bar][s]; if (m) { mTone(mtof(m), at, .28, 'square', .045); mTone(mtof(m + 12), at, .2, 'sine', .04); }  // melody
+}
+function musicUpdate(t){
+  if (!AU.musG) { AU.musG = AU.ac.createGain(); AU.musG.gain.value = 0; const lp = AU.ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9000;
+    AU.musG.connect(lp); lp.connect(AU.master); const send = AU.ac.createGain(); send.gain.value = .15; lp.connect(send); send.connect(AU.out); MUS.next = AU.ac.currentTime + .1; }
+  const ac = AU.ac, now = ac.currentTime;
+  if (tracks.some(tr => t - (tr.jumpT || -9) < 2.5)) MUS.activeUntil = Math.max(MUS.activeUntil, t + 2.5);
+  const want = MUS.on && running && t < MUS.activeUntil ? 1 : 0;
+  MUS.level += (want - MUS.level) * (want ? .08 : .015);
+  AU.musG.gain.setTargetAtTime(MUS.level * .55, now, .05);
+  const sp = 60 / MUS.bpm / 4;
+  if (MUS.next < now - .2) MUS.next = now + .05;          // fell behind (tab hidden): resync
+  while (MUS.next < now + .12) { if (MUS.level > .02) musicStep(MUS.next, MUS.step); MUS.next += sp; MUS.step++; }
+}
+
 function audioUpdate(t){
   if (!AU.ac) return;
   const n = AU.ac.currentTime, set = (p, v, tc = .08) => p.setTargetAtTime(v, n, tc);
   const e = clamp(STATS.energy * 4, 0, 1);
   set(AU.padG.gain, running ? (tracks.length ? .17 : .1) : 0, .8);
   set(AU.padF.frequency, 350 + e * 2500 + STATS.charge * 1500 + STATS.aura * 1500, .2);
-  const chord = CHORDS[Math.floor(t / 24) % CHORDS.length];
+  musicUpdate(t);
+  const chord = MUS.level > .05 ? MUS.pads[musBar()] : CHORDS[Math.floor(t / 24) % CHORDS.length];   // pad follows the music while it plays
   AU.pad.forEach((o, i) => set(o.frequency, mtof(chord[i]), 1.5));
   set(AU.whG.gain, clamp(STATS.energy * 1.4, 0, .35), .05);
   set(AU.whF.frequency, 400 + (1 - clamp(STATS.fy / H, 0, 1)) * 3200, .05);
@@ -1658,6 +1711,7 @@ addEventListener('keydown', async e => {
   if (key === 'l') showLabels = !showLabels;
   if (key === 'h') showText = !showText;
   if (key === 'p') showFps = !showFps;
+  if (key === 'b') MUS.on = !MUS.on;
   if (key === 'v') { voiceOn = !voiceOn; if (!voiceOn) speechSynthesis.cancel(); }
   if (FULL && key === 'g' && game.state === 'idle') startGame(t);
   if (key === '[' || key === ']') { NEAR = clamp(NEAR + (key === ']' ? .02 : -.02), 0, .4); nearMsgT = t; }

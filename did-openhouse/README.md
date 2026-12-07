@@ -39,6 +39,9 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 - **Big Heart:** curve both arms over your head with your hands touching and your elbows out to the sides (arms straight up doesn't count): a giant glowing heart and "Aww, love!"
 - **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
   bursts with confetti, "CONGRATS! BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
+- **Jump music:** as soon as anyone starts jumping, a bouncy little band kicks in (drums, bass, chords and a catchy
+  melody, all generated live). It keeps playing while anyone keeps jumping and fades out a few seconds after they stop.
+  Each jump's "bloop" plays a note from the current chord, so jumping plays along with the song. Press **B** to turn it off.
 - **Team moves (two people)**, shown on the top bar when two or more people are playing:
   - **Handshake:** shake a friend's hand and hold it. A glowing knot appears, an arc of light joins your heads, and you hear "Nice to meet you!"
   - **High Five:** hands meet up high. You get a burst, "HIGH FIVE!" and "Up top!"
@@ -99,14 +102,14 @@ Then click **START**, allow the camera, and press **F** for fullscreen. **DEMO**
 (host → 1 → 2 → 3 people) without a camera.
 
 ## Keys
-F fullscreen · M sound on/off · V voice on/off · [ ] crowd filter · N new superpower for everyone · L labels · H hide text · C next camera · G start game · D demo · P fps · Esc menu
+F fullscreen · M sound on/off · V voice on/off · B jump music on/off · [ ] crowd filter · N new superpower for everyone · L labels · H hide text · C next camera · G start game · D demo · P fps · Esc menu
 
 ## Options (add to the address, e.g. http://localhost:8000/?model=full&cloud=3)
 - `model=full` more accurate tracking (use on a powerful PC)
 - `cloud=3` finer, smoother clouds (powerful PC); `cloud=5` faster
 - `target=10` points to win DESIGN DASH (default 15) · `gametime=60` race time limit
 - `switch=40` seconds per superpower · `people=4` max people · `puffs=170` cloud density
-- `near=0.1` crowd filter (higher = only people closer) · `burst=10` jumps to burst the bubble · `voice=0` no voice
+- `near=0.1` crowd filter (higher = only people closer) · `burst=10` jumps to burst the bubble · `voice=0` no voice · `music=0` no jump music
 - `vol=0.8` volume · `sound=0` start muted
 - `title=...&sub=...` on-screen text
 
