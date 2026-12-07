@@ -215,7 +215,7 @@ export function createViewer(canvas, { onTurn, onWarn, holo = true } = {}) {
     rotX += (tX + sx - rotX) * 0.12; rotY += (tY + sy - rotY) * 0.12; flip += (tFlip - flip) * 0.1;
     card.rotation.set(rotX, rotY + flip, 0);
     camera.position.z += (camDist - camera.position.z) * 0.15;
-    try { updatePicks(); renderer.render(scene, camera); fails = 0; }
+    try { updatePicks(dt); renderer.render(scene, camera); fails = 0; }
     catch (e) {
       console.error(e);
       if (++fails === 2 && !fellBack) useSimple();
@@ -225,14 +225,20 @@ export function createViewer(canvas, { onTurn, onWarn, holo = true } = {}) {
 
   // how much each foil layer shows: by how close the current view (and light) is to the angle that photo was taken from
   const foilDirs = { uFoil: null, uBFoil: null }, inv = new THREE.Matrix4(), eye = new THREE.Vector3(), dl = new THREE.Vector3();
-  const SIG2 = 0.17 * 0.17, LIGHT0 = 320; let lightDeg = LIGHT0;
+  // SIG: how wide each photo's angle reaches (wider = longer, gentler blend between neighbours);
+  // EASE: seconds the blend takes to catch up with a sudden turn or light move, so photos fade rather than snap
+  const SIG2 = 0.26 * 0.26, EASE = 0.45, LIGHT0 = 320; let lightDeg = LIGHT0;
+  const cur = { uFoilW: null, uBFoilW: null }; let ease = 1;
   // weights for the straight photo (at 0,0) and each other photo by how near its angle is; they always add up to 1
-  const weigh = (dirs, tx, ty, W, P) => {
+  const weigh = (dirs, tx, ty, W, P, key) => {
     const g = d => Math.exp(-((d[0] - tx) ** 2 + (d[1] - ty) ** 2) / SIG2);
-    const w = [0, 1, 2, 3].map(i => dirs[i] ? g(dirs[i]) : 0), w0 = g([0, 0]), sum = w0 + w.reduce((a, b) => a + b, 0) || 1;
-    W.set(w[0] / sum, w[1] / sum, w[2] / sum, w[3] / sum); mat.uniforms[P].value = w0 / sum;
+    const w = [g([0, 0]), ...[0, 1, 2, 3].map(i => dirs[i] ? g(dirs[i]) : 0)], sum = w.reduce((a, b) => a + b, 0) || 1;
+    const c = cur[key] || (cur[key] = w.map(v => v / sum));
+    for (let i = 0; i < 5; i++) c[i] += (w[i] / sum - c[i]) * ease;     // both sides of the blend add up to 1, so the eased one does too
+    W.set(c[1], c[2], c[3], c[4]); mat.uniforms[P].value = c[0];
   };
-  function updatePicks() {
+  function updatePicks(dt = 1) {
+    ease = 1 - Math.exp(-dt / EASE);
     if (!foilDirs.uFoil && !foilDirs.uBFoil) return;
     card.updateMatrixWorld(); inv.copy(card.matrixWorld).invert();
     eye.copy(camera.position).applyMatrix4(inv).normalize();
@@ -240,8 +246,8 @@ export function createViewer(canvas, { onTurn, onWarn, holo = true } = {}) {
     // of the light sweeps through every photo
     const a = lightDeg * Math.PI / 180, off = Math.abs(((lightDeg - LIGHT0 + 540) % 360) - 180), r = 0.55 * Math.min(1, off / 70);
     const lx = r * Math.sin(a), ly = r * Math.cos(a), u = mat.uniforms;
-    if (foilDirs.uFoil) weigh(foilDirs.uFoil, eye.x + lx, eye.y + ly, u.uFoilW.value, 'uFoilW0');
-    if (foilDirs.uBFoil) weigh(foilDirs.uBFoil, -eye.x - lx, eye.y + ly, u.uBFoilW.value, 'uBFoilW0');
+    if (foilDirs.uFoil) weigh(foilDirs.uFoil, eye.x + lx, eye.y + ly, u.uFoilW.value, 'uFoilW0', 'uFoilW');
+    if (foilDirs.uBFoil) weigh(foilDirs.uBFoil, -eye.x - lx, eye.y + ly, u.uBFoilW.value, 'uBFoilW0', 'uBFoilW');
   }
 
   let loadSeq = 0;
@@ -262,7 +268,7 @@ export function createViewer(canvas, { onTurn, onWarn, holo = true } = {}) {
         if (on) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; mat.uniforms[P + 'Grid'].value.set(grid[0], grid[1]); }
         mat.uniforms[P + 'N'].value = on ? Math.min(4, dirs.length) : 0;
         mat.uniforms[P + 'W'].value.set(0, 0, 0, 0); mat.uniforms[P + 'W0'].value = 1;
-        foilDirs[P] = on ? dirs.slice(0, 4) : null;
+        foilDirs[P] = on ? dirs.slice(0, 4) : null; cur[P + 'W'] = null;   // a new card starts on its own view, not fading from the last one
       };
       setFoil(foil, 'uFoil', c.photoDirs, c.photoGrid);
       setFoil(bfoil, 'uBFoil', c.backPhotoDirs, c.backPhotoGrid);

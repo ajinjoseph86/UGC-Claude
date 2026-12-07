@@ -120,8 +120,11 @@ function removeBtn(fn) {
 function photoTile(side, i) {
   const s = slots[side][i];
   if (!s) {
-    const el = tile(['+ Straight<small>phone flat above the card</small>', '+ Tilted left<small>card tilted ~30°, shine showing</small>', '+ Tilted right<small>card tilted ~30°, shine showing</small>',
-      '+ Tilted up<small>optional · top edge lifted</small>', '+ Tilted down<small>optional · bottom edge lifted</small>'][i], i > 2 ? 'opt' : '');
+    // the first empty one of the 3 main front photos is highlighted: that's where to click next
+    const next = side === 'front' && i < 3 && slots.front.slice(0, 3).findIndex(x => !x) === i;
+    const el = tile('<b class="plus">+</b>' + ['Straight<small>phone flat above the card</small>', 'Tilted left<small>card tilted ~30°, shine showing</small>', 'Tilted right<small>card tilted ~30°, shine showing</small>',
+      'Tilted up<small>optional · top edge lifted</small>', 'Tilted down<small>optional · bottom edge lifted</small>'][i], (i > 2 ? 'opt' : '') + (next ? ' next' : ''));
+    if (next) { const h = document.createElement('span'); h.className = 'here'; h.textContent = (matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click') + (slots.front.some(Boolean) ? ' here next' : ' here to add'); el.append(h); }
     el.prepend(pickFiles('image/*', true, files => {
       // several photos chosen at once fill the empty photo slots in order
       files = files.filter(f => f.type.startsWith('image/'));
