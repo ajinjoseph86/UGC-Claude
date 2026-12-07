@@ -566,7 +566,7 @@ function renderCrispPerson(tr, t, k){
     label(h, per.name, big > 0 ? 'YOU ARE A FUTURE' : 'FUTURE', fade, true, big);
   }
   const together = gestures(tr, t, k, DT);
-  chargeCrisp(tr, t);
+  chargeCrisp(tr, t); heartProgress(tr, t);
   // both hands above the head → new superpower
   const up = h.y - h.u * .5;
   // hold both hands up for a second (jumping with arms up doesn't count); no switching mid-game
@@ -597,6 +597,41 @@ const blasts = [], pops = [];
 let shake = 0, flashA = 0;
 const STATS = { energy: 0, fs: 0, fy: 0, charge: 0, aura: 0 };
 function pop(text, x, y, hue){ const t0 = performance.now() / 1000, n = pops.filter(p => t0 - p.t0 < 1).length; pops.push({ text, x, y: y + n * clamp(W / 28, 26, 72) * 1.15, hue, t0 }); }
+// ---- BIG HEART detection (pure functions; tested with tools/heart-test.js) ----
+// The pose: arms curved over the head with the hands meeting ABOVE the head, elbows raised and bowed out wide.
+// Look-alikes that must NOT count: cheering (arms straight up), clapping overhead, stretching (Y), crossed arms,
+// hands resting on / behind the head, one arm up.
+const HEART_HOLD = +(URLP.get('hearthold') || .8);   // seconds the pose must be held
+function heartPose(P, head, sw){
+  const hand = i => P[i].v > .3 ? P[i] : P[i + 4].v > .3 ? P[i + 4] : null, L = hand(15), R = hand(16);
+  if (!L || !R || P[13].v < .3 || P[14].v < .3) return null;               // need both hands and both elbows
+  const top = head.y - head.u * .75;                                       // around the top of the head
+  if (L.y > top || R.y > top) return null;                                 // hands above the head
+  const hd = dist(L, R); if (hd > sw * .7) return null;                    // hands (nearly) touching
+  const es = Math.abs(P[13].x - P[14].x), sy = (P[11].y + P[12].y) / 2;
+  if (es < sw * 1.5 || es < Math.abs(L.x - R.x) + sw * 1.1) return null;   // elbows bowed out wide
+  if (P[13].y > sy - sw * .15 || P[14].y > sy - sw * .15) return null;    // elbows raised above the shoulders
+  const tips = L !== P[15] || R !== P[16];                                 // fingertips overlap a little in a real heart
+  if ((L.x - R.x) * Math.sign(P[13].x - P[14].x) < -sw * (tips ? .45 : .2)) return null; // arms crossed over, not a heart
+  return { x: (L.x + R.x) / 2, y: (L.y + R.y) / 2 };
+}
+function heartStep(tr, hp, t, dt){                                         // true on the frame the heart fires
+  if (hp) { tr.heartMiss = 0; tr.heart = (tr.heart || 0) + dt; }
+  else { tr.heartMiss = (tr.heartMiss || 0) + dt; if (tr.heartMiss > .2) tr.heart = Math.max(0, (tr.heart || 0) - dt * 3); }  // tolerate tracking blips
+  if (!tr.heart) tr.hearted = false;
+  if (tr.heart >= HEART_HOLD && !tr.hearted && t - (tr.heartT ?? -9) > 2.5) { tr.hearted = true; tr.heartT = t; return true; }
+  return false;
+}
+// while holding: the heart outline draws itself over the head as a progress meter
+function heartProgress(tr, t){
+  if (!tr.heart || tr.hearted || !tr.heartAt) return;
+  const p = clamp(tr.heart / HEART_HOLD, 0, 1), s = Math.max(40, dist(tr.pts[11], tr.pts[12])) * .55, x = tr.heartAt.x, y = tr.heartAt.y + s * .3;
+  const L = s * 6.6;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255,150,190,.25)'; ctx.lineWidth = 2; ctx.beginPath(); heartShape(ctx, x, y, s); ctx.stroke();
+  ctx.setLineDash([L * p, L]); ctx.strokeStyle = hsl(340, 100, 78); ctx.lineWidth = 5; ctx.shadowColor = hsl(340, 100, 65); ctx.shadowBlur = 14;
+  ctx.beginPath(); heartShape(ctx, x, y, s); ctx.stroke(); ctx.restore();
+}
 function gestures(tr, t, k, dt){
   const P = tr.pts, hue = personHue(tr, t), S = tr.S, sw = Math.max(40, dist(P[11], P[12]));
   const ok = i => P[i].v > .5;
@@ -624,25 +659,16 @@ function gestures(tr, t, k, dt){
   // energy blast
   const close = ok(15) && ok(16) && dist(P[15], P[16]) < sw * .6;
   const hm = { x: (P[15].x + P[16].x) / 2, y: (P[15].y + P[16].y) / 2 };
-  // big heart: both hands above the head and roughly together, elbows out. The tracker often loses the wrists
-  // overhead, so visibility is relaxed and the index fingertips (19/20) stand in for unsure wrists.
-  const hand = i => P[i].v > .3 ? P[i] : P[i + 4].v > .3 ? P[i + 4] : null, hL = hand(15), hR = hand(16);
-  // (arms straight up in a cheer don't count: the elbows have to bow out wider than the hands)
-  const elbowsSeen = P[13].v > .3 && P[14].v > .3, hd = hL && hR ? dist(hL, hR) : 1e9;
-  const overHead = !!(hL && hR) && hL.y < tr.head.y && hR.y < tr.head.y &&
-    (elbowsSeen ? hd < sw * .9 && Math.abs(P[13].x - P[14].x) > Math.abs(hL.x - hR.x) + sw * .45 : hd < sw * .5);
-  if (overHead) { hm.x = (hL.x + hR.x) / 2; hm.y = (hL.y + hR.y) / 2; }
-  if (overHead) {
-    tr.heart = (tr.heart || 0) + dt; tr.charge = Math.max(0, tr.charge - dt * 3);
-    if (Math.random() < .5 * k) addBit('heart', hm.x + rnd(-1, 1) * sw * .4, hm.y, 340 + rnd(-15, 15), S, 0, -8);
-    if (tr.heart > .3 && !tr.hearted && t - (tr.heartT || -9) > 2.5) {
-      tr.hearted = true; tr.heartT = t; hudHit('heart'); sfx('heart'); flashA = Math.max(flashA, .15);
-      const cx = tr.head.x, cy = (tr.head.y + hm.y) / 2;
-      blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S, size: sw * .9, dur: 2.2 });
-      for (let n = 0; n < 40; n++) { const a = rnd(0, TAU); addBit('heart', cx + Math.cos(a) * sw * .6, cy + Math.sin(a) * sw * .6, 330 + rnd(-25, 25), S * rnd(.8, 1.6), Math.cos(a) * 25, Math.sin(a) * 25 - 10); }
-      pop('SPREAD THE LOVE!', tr.head.x, tr.head.y + tr.head.u * 1.6, 340); say(pick(['Aww, love!', 'Spread the love!', 'So much love!']), 2);
-    }
-  } else { tr.heart = Math.max(0, (tr.heart || 0) - dt * 2); if (!tr.heart) tr.hearted = false; }
+  // big heart (see heartPose): hold the pose for a moment, the heart outline draws itself, then it fires
+  const hp = heartPose(P, tr.head, sw), overHead = !!hp;
+  if (hp) { hm.x = hp.x; hm.y = hp.y; tr.heartAt = hp; tr.charge = Math.max(0, tr.charge - dt * 3); }
+  if (heartStep(tr, hp, t, dt)) {
+    hudHit('heart'); sfx('heart'); flashA = Math.max(flashA, .15);
+    const cx = tr.head.x, cy = (tr.head.y + hm.y) / 2;
+    blasts.push({ type: 'heart', x: cx, y: cy, t0: t, hue: 340, S, size: sw * .9, dur: 2.2 });
+    for (let n = 0; n < 40; n++) { const a = rnd(0, TAU); addBit('heart', cx + Math.cos(a) * sw * .6, cy + Math.sin(a) * sw * .6, 330 + rnd(-25, 25), S * rnd(.8, 1.6), Math.cos(a) * 25, Math.sin(a) * 25 - 10); }
+    pop('SPREAD THE LOVE!', tr.head.x, tr.head.y + tr.head.u * 1.6, 340); say(pick(['Aww, love!', 'Spread the love!', 'So much love!']), 2);
+  }
   if (close && !overHead) {
     tr.charge = Math.min(1, tr.charge + dt / 1.1); tr.chargeAt = hm;
     if (tr.charge > .35 && !tr.saidCharge) { tr.saidCharge = true; say(pick(['Charging up…', 'Power up…', 'Ooh, charging!']), 1); }
@@ -1396,6 +1422,7 @@ function teamMoves(t, k, dt){
   for (const key in duos) if (t - duos[key].last > 2) delete duos[key];
   for (let i = 0; i < tracks.length; i++) for (let j = i + 1; j < tracks.length; j++) {
     const A = tracks[i], B = tracks[j], key = A.born + ':' + B.born;
+    if (t - A.born < 1.5 || t - B.born < 1.5) continue;   // ignore people who only just appeared
     const d = duos[key] || (duos[key] = { shake: 0, circle: 0, shakeT: -9, fiveT: -9, circleT: -9, on: false });
     d.last = t;
     const scale = tr => { const P = tr.pts, mid = (a, b) => ({ x: (P[a].x + P[b].x) / 2, y: (P[a].y + P[b].y) / 2 });

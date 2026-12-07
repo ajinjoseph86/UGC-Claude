@@ -36,7 +36,9 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 **Simple mode (default, best for a crowd):** just three super moves, each with a cute voice that says it out loud.
 - **Energy Blast:** hold both hands together in front of you (a glowing ball charges, and the voice says "Charging up…"),
   then push and a beam fires: "Kaboom!"
-- **Big Heart:** curve both arms over your head with your hands touching and your elbows out to the sides (arms straight up doesn't count): a giant glowing heart and "Aww, love!"
+- **Big Heart:** curve both arms over your head so your hands meet above your head, elbows out wide, and hold it for a moment.
+  The heart outline draws itself while you hold, then it bursts. Cheering, clapping overhead, stretching, crossed arms and
+  hands on your head don't count. `node tools/heart-test.js` re-runs the detector tests (`?hearthold=0.6` makes it quicker): a giant glowing heart and "Aww, love!"
 - **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
   bursts with confetti, "CONGRATS! BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
 - **Jump music:** as soon as anyone starts jumping, a bouncy little band kicks in (drums, bass, chords and a catchy
