@@ -1,5 +1,5 @@
 // Offline card viewer: everything runs in this one file. Cards are kept in this browser (IndexedDB).
-import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, photoSet, SW_, SH_, viewDir, logoUpsideDown, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
+import { loadPhoto, findCard, detectCorners, skewOf, matchUpDown, frontUpsideDown, warp, shineMap, photoSet, SW_, SH_, viewDir, logoUpsideDown, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
 import { createViewer } from '../../card-site/public/js/card3d.js';
 import BACK from '../../card-site/public/assets/back.jpg';
 import BACKMASK from '../../card-site/public/assets/backmask.jpg';
@@ -59,7 +59,7 @@ async function fillSlot(side, i, file) {
   const s = { file, busy: true }; slots[side][i] = s; err = ''; drawSlots();
   try {
     const photo = await loadPhoto(file);
-    const r = findCard(photo);
+    const r = findCard(photo, { trim: side === 'front' ? true : 'even' });
     s.found = r.sure; s.knownBack = side === 'back' && !!r.knownBack;
     if (!r.corners) throw new Error("Couldn't find the card in that photo. Retake it on a plain table with the whole card in view.");
     s.corners = r.corners;
@@ -86,14 +86,27 @@ function orientSide(side) {
     }
     const list = slots[side], ref = list[0] && !list[0].busy && list[0].small ? list[0] : list.find(x => x && !x.busy && x.small);
     if (!ref) return;
+    // the picture itself the right way up (fronts: the coloured type band belongs at the bottom)
+    if (side === 'front' && !ref.upChecked) {
+      ref.upChecked = true;
+      if (frontUpsideDown(ref.small)) {
+        const photo = await loadPhoto(ref.file); ref.corners = turn180(ref.corners); await finishShot(ref, photo);
+        for (const s of list) if (s) s.orientedTo = null;
+      }
+    }
     for (const s of list) {
       if (!s || s === ref || s.busy || !s.small || s.orientedTo === ref || s.logoChecked) continue;
-      const photo = await loadPhoto(s.file), c = orientLike(ref.small, photo, s.corners);
-      if (c !== s.corners) { s.corners = c; await finishShot(s, photo); }
-      s.orientedTo = ref;
+      await orientTo(ref, s);
     }
     drawSlots();
   }).catch(() => {});
+}
+// Same way up as the reference photo, judged by the printed lines and text (glare and foil change brightness, not those).
+// s.match: how well it lines up at all; a photo that doesn't (wrong crop, a different card) isn't used for the shine.
+async function orientTo(ref, s) {
+  const m = matchUpDown(ref.small, s.small);
+  if (m.down > m.up + 0.03) { const photo = await loadPhoto(s.file); s.corners = turn180(s.corners); await finishShot(s, photo); }
+  s.match = Math.max(m.up, m.down); s.orientedTo = ref;
 }
 const pickFiles = (accept, multiple, fn) => {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept; inp.multiple = multiple; inp.className = 'sr';
@@ -140,18 +153,16 @@ const setStatus = t => $('status').textContent = t;
 $('cname').oninput = drawSlots;
 
 // One side: the straight photo is the sharp picture; the viewer crossfades to the tilted photos as the card turns or the light moves.
+const MIN_MATCH = 0.2;   // below this a tilted photo doesn't line up with the straight one: leave it out rather than show it wrong
 async function buildSide(slotList, side) {
   // the photo in the Straight slot is the picture; if that slot is empty, the least skewed photo
   const list = slotList.filter(Boolean);
   const main = slotList[0] || list.reduce((a, b) => b.skew < a.skew ? b : a);
-  for (const s of list) if (s !== main && !s.logoChecked) {          // turn the tilted photos the same way up as the main one
-    const ph = await loadPhoto(s.file), c = orientLike(main.small, ph, s.corners);
-    if (c !== s.corners) { s.corners = c; s.small = warp(ph, c, AW, AH); }
-  }
+  for (const s of list) if (s !== main && !s.logoChecked && s.orientedTo !== main) await orientTo(main, s);   // same way up as the main one
   const full = warp(await loadPhoto(main.file), main.corners, TW, TH);
   // tilted photos to swap to; ones taken from (almost) the same angle as the picture or as each other add nothing new
   const md = viewDir(main.corners, main.pw, main.ph), others = [], taken = [md];
-  for (const s of list) if (s !== main) {
+  for (const s of list) if (s !== main && !(s.match < MIN_MATCH)) {
     s.dir = viewDir(s.corners, s.pw, s.ph);
     if (taken.every(t => Math.hypot(s.dir[0] - t[0], s.dir[1] - t[1]) >= 0.12)) { others.push(s); taken.push(s.dir); }
   }

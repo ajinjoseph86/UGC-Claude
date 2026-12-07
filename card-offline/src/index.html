@@ -15,8 +15,12 @@
   .field>span{color:var(--mute);font-size:12px}
   .drop{border:1.5px dashed #3a4256;border-radius:12px;min-height:120px;display:grid;place-items:center;text-align:center;color:var(--mute);padding:16px;cursor:pointer}
   .drop.over{border-color:var(--acc);color:var(--fg)}
-  .tabs{display:flex;gap:6px}
-  .tabs button[aria-selected="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
+  /* tabs: a segmented switch; the chosen one is a light chip, so it never looks like the blue Upload button */
+  .tabs{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:999px;background:var(--bg)}
+  .tabs button{background:none;border:0;border-radius:999px;padding:7px 14px;color:var(--mute);font-weight:500;box-shadow:none}
+  .tabs button:hover{color:var(--fg);background:none}
+  .tabs button[aria-selected="true"]{background:#eef1f7;color:#111622;font-weight:600}
+  .tabs button[aria-selected="true"] #count{color:#4b5468}
   .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .side{display:grid;gap:8px}
   .slots{display:grid;grid-template-columns:repeat(3,minmax(0,120px));gap:8px}
@@ -107,7 +111,7 @@
 </style>
 </head>
 <body>
-<header class="top"><div class="in"><span class="brand">Card Viewer <small style="opacity:.6;font-weight:400">v19</small></span>
+<header class="top"><div class="in"><span class="brand">Card Viewer <small style="opacity:.6;font-weight:400">v20</small></span>
   <nav class="tabs" role="tablist"><button role="tab" id="tabAdd" aria-selected="true">Add card</button><button role="tab" id="tabMine" aria-selected="false">My cards <span id="count"></span></button></nav>
 </div></header>
 <main class="page">

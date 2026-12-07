@@ -297,7 +297,12 @@ function trueAspect(c,w,h){
   const f=0.8*Math.max(w,h), cx=w/2, cy=h/2, col=k=>{ const a=[v[k],v[3+k],k<2?v[6+k]:1]; return [(a[0]-cx*a[2])/f,(a[1]-cy*a[2])/f,a[2]]; };
   return Math.hypot(...col(0))/Math.hypot(...col(1));
 }
-export function findCard(src){
+export function findCard(src, opts={}){
+  const res=findCard0(src);
+  if(res.corners&&!res.knownBack&&opts.trim!==false){ try{ res.corners=trimTable(src,res.corners,opts.trim!=='even'); }catch(e){} }
+  return res;
+}
+function findCard0(src){
   const r=segmentCard(src);
   if(r&&r.sure&&r.knownBack) return r;
   const a=runFind(src,false); let out=a;
@@ -854,4 +859,90 @@ export function photoSet(mainSmall, shots, mainDir=[0,0]){
     ctx.putImageData(img,(k%cols)*SW_,Math.floor(k/cols)*SH_);
   });
   return { canvas:atlas, cols, rows, dirs:shots.map(s=>[s.dir[0]-mainDir[0], s.dir[1]-mainDir[1]]) };
+}
+
+// ---------- which way up, and does it match ----------
+// Edge maps (fine lines and text), not brightness: glare and foil change brightness a lot between angles, the print doesn't.
+// The outer border is left out (it looks the same either way up).
+function edgeMap(c, W, H){
+  const t=document.createElement('canvas'); t.width=W; t.height=H; const x=t.getContext('2d',{willReadFrequently:true}); x.drawImage(c,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data, L=new Float32Array(W*H); for(let i=0;i<L.length;i++) L[i]=d[i*4]+d[i*4+1]+d[i*4+2];
+  const B=blur(L,W,H,2); for(let i=0;i<L.length;i++) L[i]=Math.abs(L[i]-B[i]); return L;
+}
+function edgeCorr(A, B, W, H, rot){
+  const m=Math.round(W*0.1); let sa=0,sb=0,n=0;
+  const at=(x,y)=>rot?B[(H-1-y)*W+(W-1-x)]:B[y*W+x];
+  for(let y=m;y<H-m;y++) for(let x=m;x<W-m;x++){ sa+=A[y*W+x]; sb+=at(x,y); n++; } sa/=n; sb/=n;
+  let ab=0,aa=0,bb=0; for(let y=m;y<H-m;y++) for(let x=m;x<W-m;x++){ const a=A[y*W+x]-sa, b=at(x,y)-sb; ab+=a*b; aa+=a*a; bb+=b*b; }
+  return ab/Math.sqrt(aa*bb+1e-9);
+}
+// how well cand matches ref the same way up (up) and turned half round (down)
+export function matchUpDown(ref, cand){
+  const W=96, H=134, A=edgeMap(ref,W,H), B=edgeMap(cand,W,H);
+  return { up: edgeCorr(A,B,W,H,false), down: edgeCorr(A,B,W,H,true) };
+}
+
+// ---------- trim leftover table ----------
+// Cards are shot on a white / off-white surface. If the outline came out a little loose, the warped card has a flat,
+// pale, colourless strip along an edge. Walk in from each edge (in two halves, so the cut can tilt) while the line
+// still looks like table, and move that edge in. full=false keeps an even white border (a card's printed border
+// is the same width on opposite sides; table that leaked in usually isn't).
+export function trimTable(src, corners, full=true){
+  const c0=corners;
+  for(let i=0;i<5;i++){ const n=trimOnce(src,corners,full); if(n===corners) break; corners=n; }
+  return corners===c0 ? c0 : refine(src,corners);
+}
+function trimOnce(src, corners, full){
+  const hm=homography([[0,0],[1,0],[1,1],[0,1]],corners);
+  const map=(u,v)=>{const z=hm[6]*u+hm[7]*v+1; return [(hm[0]*u+hm[1]*v+hm[2])/z,(hm[3]*u+hm[4]*v+hm[5])/z];};
+  const W=200, H=279, M=0.1, EW=Math.round(W*(1+2*M)), EH=Math.round(H*(1+2*M));
+  const E=warp(src,[map(-M,-M),map(1+M,-M),map(1+M,1+M),map(-M,1+M)],EW,EH);
+  const d=E.getContext('2d').getImageData(0,0,EW,EH).data;
+  const ox=Math.round(W*M), oy=Math.round(H*M);
+  const px=(x,y)=>{const i=((y+oy)*EW+(x+ox))*4; return [d[i],d[i+1],d[i+2]];};      // card coords (0..W, 0..H)
+  // table colour: the band just outside the card, away from the corners
+  const bg=[];
+  for(let t=0.2;t<=0.8;t+=0.02){ for(const o of [-8,-12,-16]){ bg.push(px(Math.round(t*W),o),px(Math.round(t*W),H-1-o),px(o,Math.round(t*H)),px(W-1-o,Math.round(t*H))); } }
+  const lum=p=>(p[0]+p[1]+p[2])/3, ls=bg.map(lum).sort((a,b)=>a-b), bL=ls[ls.length>>1];
+  if(bL<150) return corners;                                       // not a light table: leave it
+  const tabley=p=>{ const l=lum(p); return Math.max(...p)-Math.min(...p)<32 && l>bL*0.6 && l<Math.min(255,bL*1.12+10); };
+  const lineIsTable=(pts)=>{ let n=0; const L=[]; for(const p of pts){ if(tabley(p)) n++; L.push(lum(p)); }
+    L.sort((a,b)=>a-b); const spread=L[Math.floor(L.length*0.9)]-L[Math.floor(L.length*0.1)];
+    return n>=pts.length*0.9 && spread<40; };
+  // how far in the table reaches along one half of one side (in card px along that side's normal)
+  const depth=(side,t0,t1)=>{
+    const max=side%2===0?Math.round(H*0.08):Math.round(W*0.08); let dd=0;
+    for(let k=0;k<max;k++){ const pts=[];
+      for(let t=t0;t<=t1;t+=0.01){
+        if(side===0) pts.push(px(Math.round(t*W),k)); else if(side===2) pts.push(px(Math.round(t*W),H-1-k));
+        else if(side===3) pts.push(px(k,Math.round(t*H))); else pts.push(px(W-1-k,Math.round(t*H))); }
+      if(lineIsTable(pts)) dd=k+1; else break; }
+    return dd; };
+  // sides: 0 top, 1 right, 2 bottom, 3 left; a = first half, b = second half
+  const D=[0,1,2,3].map(s=>[depth(s,0.15,0.45),depth(s,0.55,0.85)]);
+  if(!full){ for(const [s,o] of [[0,2],[1,3]]){ for(const h of [0,1]){
+    const even=Math.min(Math.max(...D[s]),Math.max(...D[o]));         // the part both sides share: printed border, keep it
+    D[s][h]=Math.max(0,D[s][h]-even); D[o][h]=Math.max(0,D[o][h]-even); } } }
+  if(D.every(x=>!x[0]&&!x[1])) return corners;
+  // new edges as lines in card units, then meet them
+  const u=v=>v/W, w_=v=>v/H;
+  const L=[
+    [[0.3,w_(D[0][0])],[0.7,w_(D[0][1])]],
+    [[1-u(D[1][0]),0.3],[1-u(D[1][1]),0.7]],
+    [[0.7,1-w_(D[2][1])],[0.3,1-w_(D[2][0])]],
+    [[u(D[3][1]),0.7],[u(D[3][0]),0.3]],
+  ];
+  const C=[0,1,2,3].map(k=>meet(...L[(k+3)%4],...L[k]));
+  if(C.some(c=>!c)) return corners;
+  return C.map(c=>map(c[0],c[1]));
+}
+
+// A card front lying upside down: the game's fronts have a strongly coloured type band along the bottom edge and a
+// plain dark / silver strip along the top. Only says yes when that is clearly reversed; otherwise leaves it alone.
+export function frontUpsideDown(can){
+  const W=180, H=251, t=document.createElement('canvas'); t.width=W; t.height=H;
+  const x=t.getContext('2d',{willReadFrequently:true}); x.drawImage(can,0,0,W,H); const d=x.getImageData(0,0,W,H).data;
+  const sat=(y0,y1)=>{ let s=0,n=0; for(let y=y0;y<y1;y++) for(let xx=20;xx<W-20;xx++){ const i=(y*W+xx)*4; s+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]); n++; } return s/n; };
+  const top=sat(3,14), bot=sat(H-14,H-3);
+  return top>45 && top>bot*2.5;
 }
