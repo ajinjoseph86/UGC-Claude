@@ -109,6 +109,21 @@ Runs fully offline on this computer. The camera, the AI body tracking (on the la
 - **Tips**: a rotating pill at the bottom says what to try next.
 - **Flashes and shakes**: soft and tinted (no hard white flashes), so they're comfortable to watch all day.
 
+## Built for crowds
+Tested with a crowd simulator (6–10 people at once, people walking past, stopping to play, friends holding hands,
+tracking dropouts and "ghost" detections) for 9 minutes straight: no errors, steady speed, no memory growth.
+- **No flicker people:** someone has to be seen in 3 frames in a row before they get a cloud, so half-seen passers-by
+  and glitches don't pop up and make sounds.
+- **Names stay with the right person:** people are followed by position, walking direction and body size, so someone
+  walking past (in front or behind) doesn't steal a player's superpower.
+- **Up to 4 players** (`?people=4`). When it's full, a newcomer who steps clearly closer to the screen takes the place
+  of whoever is furthest back.
+- **Team moves need real contact:** both people at about the same distance from the camera, hands actually touching and
+  reaching out. Standing shoulder to shoulder or overlapping in the picture doesn't count, and holding hands up high only
+  gives one HIGH FIVE.
+- **Sound stays clean:** when lots of notes are ringing, the quiet hand chimes are skipped.
+- **Crowd filter:** people far behind are ignored (`?near=0.1`; press `[` / `]` to change it live; raise it if the hall is packed).
+
 ## Start
 - **Windows:** double-click `START (Windows).bat` and keep the black window open.
 - **Mac:** double-click `START (Mac).command`. The first time, right-click it and choose Open.

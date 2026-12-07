@@ -483,22 +483,56 @@ function mapper(){
   const dw = vw * s, dh = vh * s, ox = (W - dw) / 2, oy = (H - dh) / 2;
   return p => ({ x: W - (ox + p.x * dw), y: oy + p.y * dh, v: p.visibility ?? 1 });
 }
+// body centre + size in screen pixels (the size works even when the hips are out of the picture)
+const bodyOf = d => { const c = { x: (d[11].x + d[12].x) / 2, y: (d[11].y + d[12].y) / 2 }, sh = dist(d[11], d[12]);
+  const hips = d[23].v > .3 && d[24].v > .3 ? dist(c, { x: (d[23].x + d[24].x) / 2, y: (d[23].y + d[24].y) / 2 }) * .7 : 0;
+  return { c, sz: Math.max(12, sh, hips) }; };
+const pending = [];   // people seen for only a moment: they must show up in 3 frames in a row before they get a cloud
 function updateTracks(poses, t){
-  const map = mapper(), dets = poses.map(lm => lm.map(map)), used = new Set(), tu = new Set(), pairs = [];
-  tracks.forEach((tr, ti) => dets.forEach((d, di) => pairs.push([dist(tr.raw[0], d[0]), ti, di])));
+  const map = mapper(), dets = poses.map(lm => { const d = lm.map(map), b = bodyOf(d); return { d, c: b.c, sz: b.sz }; });
+  const used = new Set(), tu = new Set(), pairs = [];
+  // 1. follow the people we already have: close in position AND similar in size (someone walking past in front/behind is a different person)
+  tracks.forEach((tr, ti) => dets.forEach((D, di) => {
+    const gap = t - tr.seen, pc = { x: tr.c.x + (tr.v?.x || 0) * gap, y: tr.c.y + (tr.v?.y || 0) * gap };   // where we expect them now
+    const d = dist(pc, D.c), r = D.sz / tr.sz, gate = Math.max(W * .02, tr.sz * .4) * (1 + Math.min(1, t - tr.seen) * 6);
+    // just seen → size must match closely (someone standing behind them can't take over); lost for a while → be more forgiving
+    const lo = gap < .25 ? .82 : .65, hi = gap < .25 ? 1.22 : 1.55;
+    if (d < gate && r > lo && r < hi) pairs.push([d / tr.sz + Math.abs(Math.log(r)) * 6, ti, di]); }));
   pairs.sort((a, b) => a[0] - b[0]);
-  for (const [d, ti, di] of pairs) { if (d > W * .25 || tu.has(ti) || used.has(di)) continue; tu.add(ti); used.add(di); tracks[ti].raw = dets[di]; tracks[ti].seen = t; }
-  dets.forEach((d, di) => {
-    if (used.has(di)) return;
-    const pi = nextPersona(-1), taken = tracks.map(o => o.ai), free = ANIMALS.map((_, i) => i).filter(i => !taken.includes(i));
-    const ai = free[Math.floor(Math.random() * free.length)] ?? Math.floor(Math.random() * ANIMALS.length);
-    const legend = LEGEND_N > 0 && !tracks.some(o => o.legend) && Math.random() < 1 / LEGEND_N ? pick(LEGENDS) : null;
-    const tr = { legend, pi, ai, prev: -1, raw: d, pts: d.map(p => ({ ...p })), seen: t, born: t, switchT: t + 1.8, next: t + 1.8 + SWITCH_SEC,
-      body: makeBody(PUFFS), hist: { 15: [], 16: [] }, head: null, S: 1, flash: 0, collab: -9, charge: 0, aura: 0 };
-    // new people are born from the host cloud if it is on screen
-    if (host.alpha > .2) tr.body.forEach((p, i) => { const h = host.body[i % host.body.length]; p.x = h.x; p.y = h.y; });
-    tracks.push(tr);
-  });
+  for (const [, ti, di] of pairs) { if (tu.has(ti) || used.has(di)) continue; tu.add(ti); used.add(di);
+    const tr = tracks[ti], D = dets[di], g = Math.max(.02, t - tr.seen), v = tr.v || (tr.v = { x: 0, y: 0 });
+    v.x += (clamp((D.c.x - tr.c.x) / g, -W, W) - v.x) * .3; v.y += (clamp((D.c.y - tr.c.y) / g, -H, H) - v.y) * .3;   // walking speed
+    tr.raw = D.d; tr.seen = t; tr.c = D.c; tr.sz += (D.sz - tr.sz) * .3; }
+  // the model sometimes finds the same person twice: a leftover body sitting on top of someone we already follow is a duplicate
+  dets.forEach((D, di) => { if (!used.has(di) && dets.some((E, ei) => used.has(ei) && dist(D.c, E.c) < Math.min(D.sz, E.sz) * .5)) used.add(di); });
+  // 2. newcomers wait in "pending" until they've been seen in 3 frames in a row
+  for (let i = pending.length - 1; i >= 0; i--) if (t - pending[i].seen > .2) pending.splice(i, 1);
+  dets.forEach((D, di) => { if (used.has(di)) return;
+    let best = null, bd = Infinity;
+    for (const q of pending) { const d = dist(q.c, D.c), r = D.sz / q.sz; if (d < Math.max(W * .04, q.sz) && r > .65 && r < 1.55 && d < bd) { bd = d; best = q; } }
+    if (best && best.seen !== t) { best.hits++; best.seen = t; best.c = D.c; best.sz = D.sz; best.d = D.d; }
+    else if (!best) pending.push({ hits: 1, seen: t, c: D.c, sz: D.sz, d: D.d }); });
+  // 3. promote confirmed newcomers, biggest (closest) first, while there's room
+  const active = () => tracks.filter(tr => t - tr.seen < .3).length;
+  pending.sort((a, b) => b.sz - a.sz);
+  for (let i = 0; i < pending.length; i++) { const q = pending[i]; if (q.hits < 3 || q.seen !== t) continue;
+    if (active() >= MAX_PEOPLE) {
+      // full: someone clearly closer to the screen takes the place of whoever is furthest back
+      const far = tracks.filter(tr => t - tr.seen < .3).sort((a, b) => a.sz - b.sz)[0];
+      if (!far || q.hits < 6 || q.sz < far.sz * 1.3) continue;
+      far.seen = t - 1;                                   // fades out on the next frame
+    }
+    pending.splice(i--, 1); newTrack(q.d, q.c, q.sz, t); }
+}
+function newTrack(d, c, sz, t){
+  const pi = nextPersona(-1), taken = tracks.map(o => o.ai), free = ANIMALS.map((_, i) => i).filter(i => !taken.includes(i));
+  const ai = free[Math.floor(Math.random() * free.length)] ?? Math.floor(Math.random() * ANIMALS.length);
+  const legend = LEGEND_N > 0 && !tracks.some(o => o.legend) && Math.random() < 1 / LEGEND_N ? pick(LEGENDS) : null;
+  const tr = { legend, pi, ai, prev: -1, raw: d, c, sz, pts: d.map(p => ({ ...p })), seen: t, born: t, switchT: t + 1.8, next: t + 1.8 + SWITCH_SEC,
+    body: makeBody(PUFFS), hist: { 15: [], 16: [] }, head: null, S: 1, flash: 0, collab: -9, charge: 0, aura: 0 };
+  // new people are born from the host cloud if it is on screen
+  if (host.alpha > .2) tr.body.forEach((p, i) => { const h = host.body[i % host.body.length]; p.x = h.x; p.y = h.y; });
+  tracks.push(tr);
 }
 function transform(tr, t){
   tr.prev = tr.pi; tr.pi = nextPersona(tr.pi); tr.switchT = t; tr.next = t + SWITCH_SEC; tr.flash = 1; sfx('switch');
@@ -740,7 +774,8 @@ function gestures(tr, t, k, dt){
   const bh = i => P[i].v > .15 ? P[i] : P[i + 4].v > .15 ? P[i + 4] : null, BL = bh(15), BR = bh(16);
   const both = BL && BR && (BL.v > .4 || BR.v > .4);
   // a handshake / hand-holding is NOT an energy blast: ignore hands that are touching (or just touched) another person's hand
-  const withFriend = t - (tr.teamT ?? -9) < .6 || tracks.some(o => o !== tr && o.pts && [15, 16].some(j => o.pts[j].v > .15 && [BL, BR].some(h => h && dist(h, o.pts[j]) < bw * .9)));
+  const withFriend = t - (tr.teamT ?? -9) < .6 || tracks.some(o => o !== tr && o.pts && o.sz / tr.sz > .8 && o.sz / tr.sz < 1.25 &&
+    [15, 16].some(j => o.pts[j].v > .15 && [BL, BR].some(h => h && dist(h, o.pts[j]) < bw * .45)));
   if (withFriend) tr.charge = 0;
   const close = !!both && !withFriend && dist(BL, BR) < bw * .6;
   const hm = both ? { x: (BL.x + BR.x) / 2, y: (BL.y + BR.y) / 2 } : { x: (P[15].x + P[16].x) / 2, y: (P[15].y + P[16].y) / 2 };
@@ -943,7 +978,10 @@ function audioInit(){
 }
 function tone(freq, dur, type = 'sine', vol = .2, when = 0, attack = .005){
   const ac = AU.ac; if (!ac) return null;
+  // busy crowd: when lots of notes are already ringing, skip the quiet ones (hand chimes) so the big moments stay clear
+  if ((AU.live || 0) > 36 && vol < .08) return null;
   const t0 = ac.currentTime + when, o = ac.createOscillator(), g = ac.createGain();
+  AU.live = (AU.live || 0) + 1; o.onended = () => { AU.live--; };
   o.type = type; o.frequency.setValueAtTime(freq, t0);
   g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + attack); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
   o.connect(g); g.connect(AU.out); o.start(t0); o.stop(t0 + dur + .05); return o;
@@ -1545,6 +1583,7 @@ function drawHUD(t){
 // =====================================================================================
 const duos = {};
 const HOLD = +URLP.get('hold') || 3;
+const shYof = (A, B) => Math.min((A.pts[11].y + A.pts[12].y) / 2, (B.pts[11].y + B.pts[12].y) / 2);
 function teamMoves(t, k, dt){
   for (const key in duos) if (t - duos[key].last > 2) delete duos[key];
   for (let i = 0; i < tracks.length; i++) for (let j = i + 1; j < tracks.length; j++) {
@@ -1554,20 +1593,25 @@ function teamMoves(t, k, dt){
     d.last = t;
     const scale = tr => { const P = tr.pts, mid = (a, b) => ({ x: (P[a].x + P[b].x) / 2, y: (P[a].y + P[b].y) / 2 });
       return Math.max(40, dist(P[11], P[12]), dist(mid(11, 12), mid(23, 24)) * .75); };
-    const sw = (scale(A) + scale(B)) / 2, reach = sw * .7;
+    const sw = (scale(A) + scale(B)) / 2, reach = sw * .45;
+    const rs = A.sz / B.sz; if (rs < .8 || rs > 1.25) continue;   // one is much nearer the camera → they only overlap in the picture, they aren't touching
     const hand = (tr, i) => tr.pts[i].v > .2 ? tr.pts[i] : tr.pts[i + 4].v > .2 ? tr.pts[i + 4] : null;
     const contacts = [];
     for (const a of [15, 16]) for (const b of [15, 16]) {
       const p = hand(A, a), q = hand(B, b);
-      if (p && q && dist(p, q) < reach) contacts.push({ a, b, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+      if (!p || !q || dist(p, q) >= reach) continue;
+      // each hand must reach out from its own body (arms hanging at your sides next to a neighbour is not holding hands)
+      const out = (tr, h) => Math.abs(h.x - (tr.pts[11].x + tr.pts[12].x) / 2) > tr.sz * .55 || h.y < Math.min(tr.pts[11].y, tr.pts[12].y);
+      if (out(A, p) && out(B, q)) contacts.push({ a, b, x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
     }
     if (contacts.length) A.teamT = B.teamT = t;   // hands touching a friend → no energy blast for either
+    if (!contacts.some(c => c.y < shYof(A, B) - sw * .25)) { if (t - (d.highOff ?? t) > .4) d.fived = false; } else d.highOff = t;
     const one = contacts[0], hue = (personHue(A, t) + personHue(B, t)) / 2;
     const shY = Math.min((A.pts[11].y + A.pts[12].y) / 2, (B.pts[11].y + B.pts[12].y) / 2);
     const barX = (A.head.x + B.head.x) / 2, barY = Math.max(HUD_H() * 1.4, Math.max(A.head.y, B.head.y) + sw * .95), barW = clamp(Math.abs(B.head.x - A.head.x) * .9, sw * 1.6, sw * 3);   // bar sits below the heads, so it never covers the names
     // HIGH FIVE (hands meet up high) — display only
     if (one && one.y < shY - sw * .25) {
-      if (t - d.fiveT > 2) {
+      if (t - d.fiveT > 2 && !d.fived) { d.fived = true;
         d.fiveT = t; hudHit('highfive'); sfx('five'); shake = Math.max(shake, 8);
         blasts.push({ type: 'ring', x: one.x, y: one.y, t0: t, hue, S: sw / 60, dur: .7 });
         for (let n = 0; n < 40; n++) addBit(pick(['star', 'spark']), one.x, one.y, rnd(0, 360), sw / 90, rnd(-35, 35), rnd(-35, 35));
@@ -1739,7 +1783,8 @@ function detect(now, t){
     catch (e) { if (++detectErr === 1) console.warn('tracking error', e); if (detectErr > 30) recover('tracking keeps failing'); return; } }
   // keep only people close to the screen, biggest (closest) first
   const size = lm => Math.max(Math.abs(lm[11].x - lm[12].x), Math.hypot((lm[11].x + lm[12].x - lm[23].x - lm[24].x) / 2, (lm[11].y + lm[12].y - lm[23].y - lm[24].y) / 2) * .7);
-  poses = poses.filter(lm => size(lm) >= NEAR).sort((a, b) => size(b) - size(a)).slice(0, MAX_PEOPLE);
+  // both shoulders clearly visible (half-bodies at the edge / behind someone don't count), then biggest first
+  poses = poses.filter(lm => size(lm) >= NEAR && (lm[11].visibility ?? 1) > .5 && (lm[12].visibility ?? 1) > .5).sort((a, b) => size(b) - size(a)).slice(0, MAX_PEOPLE + 3);
   updateTracks(poses, t);
 }
 
