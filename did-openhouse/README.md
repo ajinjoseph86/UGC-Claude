@@ -33,18 +33,21 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 - High-five a friend → "COLLAB MODE" light bridge
 - The whole scene slowly drifts through light palettes (dawn, aurora, sunset, ocean, dusk)
 
-**Simple mode (default, best for a crowd):** just three super moves, each with a cute voice that says it out loud.
-- **Energy Blast:** hold both hands together in front of you (a glowing ball charges, and the voice says "Charging up…"),
-  then push and a beam fires: "Kaboom!"
+**Simple mode (default, best for a crowd):** four solo super moves (top bar: "SUPER MOVES · SOLO"), plus team moves for 2+ people.
+- **Energy Blast:** hold both hands together in front of you (a glowing ball charges), then push and a beam fires.
+  Works facing the screen **or turned fully side-on** (push forward from the hip like a power blast).
 - **Big Heart:** curve both arms up so your hands meet on or above your head, elbows out to the sides, and hold for about
-  half a second. The heart outline draws itself while you hold, then it bursts and a pink pulse ripples across every cloud and sparkle on screen. Cheering, clapping overhead, stretching
+  half a second. Narrow or wide elbows, hands on top of the head, and a body turned a bit all work. The heart outline draws itself while you hold, then it bursts and a pink pulse ripples across every cloud and sparkle on screen. Cheering, clapping overhead, stretching
   and crossed arms don't count. `node tools/heart-test.js` re-runs the detector tests (`?hearthold=0.4` makes it quicker).
 - **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
-  bursts with confetti, "CONGRATS! BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
+  bursts with confetti, "BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
+- **Fist Paint:** close your hand into a fist and move it to paint glowing rainbow strokes in the air. Open your hand
+  to stop. The paint fades away by itself after about 4 seconds (`?paintfade=6` for longer, `?paint=0` turns it off).
+  It uses a second small hand model (`models/hand_landmarker.task`) that runs offline; if a PC is too slow, turn it off.
 - **Jump music:** as soon as anyone starts jumping, a bouncy little band kicks in (drums, bass, chords and a catchy
   melody, all generated live). It keeps playing while anyone keeps jumping and fades out a few seconds after they stop.
   Each jump's "bloop" plays a note from the current chord, so jumping plays along with the song. Press **B** to turn it off.
-- **Team moves (two people)**, shown on the top bar (marked "NEEDS 2 PEOPLE") once two people have been playing for a couple of seconds:
+- **Team moves (two people)**, shown on the top bar (marked "MIN 2 PEOPLE"; the solo bar also says "+ TEAM MOVES · MIN 2 PEOPLE · BRING A FRIEND") once two people have been playing for a couple of seconds:
   - **Teamwork:** hold hands with a friend. A bar fills over 3 seconds ("KEEP HOLDING HANDS…") with rising notes, then
     "NICE TEAMWORK!" and "TOGETHER, WE ACHIEVE GREATER" burst out. Let go early and the bar drains.
   - **Team Heart:** two friends join hands up high (above both heads) and hold. A giant heart draws itself around
@@ -55,7 +58,7 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 - **Greater Me:** the host and tips use "DISCOVER A GREATER ME" and "TOGETHER, WE ACHIEVE GREATER". Edit the `GREATER`
   list near the top of `index.html` to match RP's exact wording.
 - With 3 or more people, every person gets fewer cloud puffs and sparkles, so the screen stays clean.
-- New people also hear "You're a future UI Designer!", and the host calls out "Hey you! Come play with me!"
+- **Voice:** only the job title is spoken ("You're a future UI Designer!"). Every other move just shows on screen.
 
 The voice uses the laptop's built-in offline speech, so no internet is needed. Press **V** to turn the voice off.
 For everything else (power up, shockwave, air draw, paint splash, frame it, collab and the DESIGN DASH race game),
