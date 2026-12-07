@@ -108,8 +108,25 @@ Runs fully offline on this computer. The camera, the AI body tracking (on the la
 Then click **START**, allow the camera, and press **F** for fullscreen. **DEMO** plays a 30-second loop
 (host → 1 → 2 → 3 people) without a camera.
 
+## Kiosk mode (recommended for the open house): auto-start and auto-restart
+- **Windows:** double-click `START KIOSK (Windows).bat`. **Mac:** double-click `START KIOSK (Mac).command` (needs Python 3;
+  macOS offers to install it the first time).
+- Chrome (or Edge) opens fullscreen, and the camera and sound start by themselves, with no clicks needed.
+- **If anything gets stuck it fixes itself:**
+  - Camera unplugged or frozen, or tracking failing: the mirror restarts the camera and tracking within a few seconds.
+  - Still not working, the graphics driver hiccups, or errors pile up: the page reloads itself and starts again.
+  - Page frozen, or the browser crashed or got closed: the black window restarts the browser (after 30 seconds of silence).
+  - Every hour, while nobody is playing, it quietly reloads for a fresh start (`refresh=0` turns this off,
+    `refresh=30` makes it every 30 minutes).
+- The black window logs every restart with the time. Keep it open (you can minimise it).
+- **To stop:** press **Ctrl+Q** on the mirror. (Esc only shows the menu, and the kiosk restarts the browser if you just
+  close it.)
+- Settings for kiosk mode: edit the `MIRROR_OPTIONS` line in the .bat file (or `OPTIONS` in the .command file),
+  e.g. `model=full&cloud=3`.
+- Plain mode (`START (Windows).bat`) also self-heals inside the page, but it can't restart a crashed browser.
+
 ## Keys
-F fullscreen · M sound on/off · V voice on/off · B jump music on/off · [ ] crowd filter · N new superpower for everyone · L labels · H hide text · C next camera · G start game · D demo · P fps · Esc menu
+F fullscreen · M sound on/off · V voice on/off · B jump music on/off · [ ] crowd filter · N new superpower for everyone · L labels · H hide text · C next camera · G start game · D demo · P fps · Esc menu · Ctrl+Q quit kiosk
 
 ## Options (add to the address, e.g. http://localhost:8000/?model=full&cloud=3)
 - `model=full` more accurate tracking (use on a powerful PC)

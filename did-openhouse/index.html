@@ -29,7 +29,7 @@
   <p>DISCOVER YOUR DESIGN SUPERPOWER · DISCOVER A GREATER ME</p>
   <div class="row"><button id="go">START</button><button id="demoBtn">DEMO</button></div>
   <div id="status"></div>
-  <div id="keys">F fullscreen · M sound on/off · V voice on/off · B jump music on/off · N new superpower for everyone · L labels · H hide text · C next camera · D demo people · G start game · [ ] crowd filter · P fps · Esc menu</div>
+  <div id="keys">F fullscreen · M sound on/off · V voice on/off · B jump music on/off · N new superpower for everyone · L labels · H hide text · C next camera · D demo people · G start game · [ ] crowd filter · P fps · Esc menu · Ctrl+Q quit kiosk</div>
 </div>
 <script type="module">
 // =====================================================================================
@@ -1641,7 +1641,9 @@ function detect(now, t){
   let poses;
   if (demo) poses = demoPeople(t);
   else { if (!landmarker || video.readyState < 2 || video.currentTime === lastVT) return;
-    lastVT = video.currentTime; poses = landmarker.detectForVideo(video, now).landmarks || []; }
+    lastVT = video.currentTime;
+    try { poses = landmarker.detectForVideo(video, now).landmarks || []; detectErr = 0; }
+    catch (e) { if (++detectErr === 1) console.warn('tracking error', e); if (detectErr > 30) recover('tracking keeps failing'); return; } }
   // keep only people close to the screen, biggest (closest) first
   const size = lm => Math.max(Math.abs(lm[11].x - lm[12].x), Math.hypot((lm[11].x + lm[12].x - lm[23].x - lm[24].x) / 2, (lm[11].y + lm[12].y - lm[23].y - lm[24].y) / 2) * .7);
   poses = poses.filter(lm => size(lm) >= NEAR).sort((a, b) => size(b) - size(a)).slice(0, MAX_PEOPLE);
@@ -1650,7 +1652,7 @@ function detect(now, t){
 
 let last = performance.now(), fa = 0, fn = 0, DT = 1 / 60;
 function frame(now){
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); lastFrameT = performance.now();
   const dt = Math.min(.05, (now - last) / 1000); last = now; const k = dt * 60, t = now / 1000;
   fa += dt; fn++; if (fa > .5) { fps = fn / fa; fa = fn = 0; }
   DT = dt; STATS.energy *= .85; STATS.fs = 0; STATS.charge = 0; STATS.aura = 0;
@@ -1763,15 +1765,60 @@ async function startCamera(id){
 }
 const fullscreen = () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); };
 const launch = () => { audioInit(); $('#start').style.display = 'none'; document.body.classList.add('running'); running = true; lastSeen = performance.now() / 1000 - 2; };
+async function startLive(){
+  try { status('Asking for camera…'); await startCamera(); if (!landmarker) await loadModel(); demo = false; demoIdle = false; status(''); launch(); return true; }
+  catch (e) { console.error(e); status('Could not start: ' + (e.message || e)); return false; }
+}
 $('#go').onclick = async () => {
   if (location.protocol === 'file:') { status('Open this with the START file in the folder (it starts a small local server), not by double-clicking index.html.'); return; }
-  fullscreen();
-  try { status('Asking for camera…'); await startCamera(); if (!landmarker) await loadModel(); demo = false; demoIdle = false; status(''); launch(); }
-  catch (e) { console.error(e); status('Could not start: ' + (e.message || e)); }
+  fullscreen(); startLive();
 };
+
+// =====================================================================================
+//  SELF-HEALING — keeps the mirror running all day without anyone touching it
+//  · camera unplugged / frozen / tracking failing → restart camera + tracking, then reload the page if that fails
+//  · drawing stops (graphics driver hiccup) or errors pile up → reload the page
+//  · a fresh reload every hour (only while nobody is playing) to keep memory clean   (?refresh=0 turns this off)
+//  · ?autostart=1 starts the camera straight away (used after a reload and by the KIOSK launcher)
+//  · ?kiosk=1 tells the KIOSK launcher "I'm alive" every few seconds; if that stops, it restarts the browser
+// =====================================================================================
+const AUTOSTART = URLP.get('autostart') === '1', KIOSK = URLP.get('kiosk') === '1', REFRESH_MIN = +(URLP.get('refresh') ?? 60);
+const bootT = performance.now();
+let detectErr = 0, lastFrameT = performance.now(), recovering = false, recoveries = [], camStill = 0, lastVTcheck = -1, errBurst = [];
+function reloadNow(why){
+  console.warn('Reloading:', why);
+  const u = new URL(location.href); if (!demo) u.searchParams.set('autostart', '1'); else u.searchParams.delete('autostart');
+  location.replace(u);
+}
+async function recover(why){
+  if (recovering) return; recovering = true; console.warn('Recovering:', why);
+  recoveries = recoveries.filter(x => performance.now() - x < 600000); recoveries.push(performance.now());
+  if (recoveries.length > 3) return reloadNow('too many recoveries: ' + why);
+  try { await startCamera(cams[camIdx]?.deviceId); try { landmarker?.close?.(); } catch {} landmarker = null; await loadModel(); detectErr = 0; camStill = 0; status(''); }
+  catch (e) { console.error(e); reloadNow('recovery failed: ' + why); }
+  finally { recovering = false; }
+}
+addEventListener('error', () => { const n = performance.now(); errBurst = errBurst.filter(x => n - x < 10000); errBurst.push(n); if (errBurst.length > 60) reloadNow('too many errors'); });
+cv.addEventListener('contextlost', () => reloadNow('graphics context lost'));
+setInterval(() => {
+  const n = performance.now();
+  if (KIOSK) fetch('/ping', { cache: 'no-store' }).catch(() => {});
+  if (document.visibilityState === 'visible' && n - lastFrameT > 8000) return reloadNow('drawing stopped');
+  if (!running || demo || recovering || !stream) return;
+  const track = stream.getVideoTracks()[0];
+  if (!track || track.readyState === 'ended') return recover('camera disconnected');
+  camStill = video.currentTime === lastVTcheck ? camStill + 2 : 0; lastVTcheck = video.currentTime;
+  if (camStill >= 6) return recover('camera frozen');
+  if (REFRESH_MIN > 0 && n - bootT > REFRESH_MIN * 60000 && !tracks.length && n / 1000 - lastSeen > 20) reloadNow('scheduled refresh');
+}, 2000);
+// browsers only allow sound after a click/tap; if we auto-started, resume audio on the first key or click
+const wake = () => { if (AU.ac && AU.ac.state !== 'running') AU.ac.resume(); };
+addEventListener('pointerdown', wake); addEventListener('keydown', wake);
+if (AUTOSTART && location.protocol !== 'file:') (async function auto(){ if (!(await startLive())) { status('Camera not ready, retrying…'); setTimeout(auto, 5000); } })();
 $('#demoBtn').onclick = () => { fullscreen(); demo = true; launch(); };
 addEventListener('keydown', async e => {
   const key = e.key.toLowerCase();
+  if (key === 'q' && e.ctrlKey && KIOSK) { fetch('/quit').catch(() => {}); return; }   // Ctrl+Q: close the kiosk for good
   if (key === 'escape') { running = false; document.body.classList.remove('running'); $('#start').style.display = 'flex'; return; }
   if (!running) return;
   const t = performance.now() / 1000;
