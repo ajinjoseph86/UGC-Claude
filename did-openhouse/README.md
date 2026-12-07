@@ -6,10 +6,27 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 "Ever wondered what kind of designer you could be?", "Step into the light…").
 
 **When someone steps in:** the cloud flows into them, a ring scans their "design DNA", and then they're revealed:
-"YOU ARE A FUTURE … ILLUSTRATOR / COLOUR ALCHEMIST / TYPOGRAPHER / PRODUCT DESIGNER / UX DESIGNER / GAME DESIGNER /
-MOTION DESIGNER / SPACE DESIGNER". Each person becomes a glowing cloud figure in their superpower's colour, with a
-line-drawn icon (pencil, colour wheel, floating letters, 3D cube, phone UI, gaming headset, animation curve,
-isometric room). Their hands leave matching trails: sketch lines, letters, wireframes, UI cards, pixels and so on.
+"YOU ARE A FUTURE …", one of 14 design superpowers, each with its own light-drawn icon and hand trail:
+
+| Superpower | Icon | Hand trail |
+|---|---|---|
+| Illustrator | pencil + sketch squiggle | hand-drawn sketch lines |
+| Graphic Designer | pen tool: bezier path with anchors | flat red/yellow/blue shapes |
+| Typographer | orbiting letters | floating letters |
+| UI Designer | phone screen + cursor | toggles, sliders, buttons |
+| UX Designer | user flow: person → screen → decision → goal | connected flow nodes |
+| 3D Artist | spinning wireframe sphere | wireframe triangles |
+| Product Designer | rotating wireframe cube | little cubes |
+| Game Designer | gaming headset | pixels |
+| Motion Designer | animation easing curve | streaks + keyframe diamonds |
+| Space Designer | isometric room | floor tiles |
+| Colour Alchemist | orbiting colour wheel | rainbow clouds |
+| Photographer | camera viewfinder + REC light | bokeh circles |
+| XR Designer | VR goggles + signal | hexagons |
+| Brand Designer | spinning star logo | stars |
+
+**Moves bar:** five outline pictograms across the top show the power moves and light up when someone does one.
+The Energy Blast and Power Up rings fill as you charge.
 
 - Stay a while → a new superpower every 12 s, with a flash of light
 - Raise both hands → switch superpower now

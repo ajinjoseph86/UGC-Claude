@@ -48,14 +48,28 @@ const DETECT_MS = 40;
 
 // Design superpowers. Rename freely to match your course's specialisations.
 const PERSONAS = [
-  { name: 'ILLUSTRATOR',      icon: 'pencil',  trail: 'sketch',  hue: 25 },
-  { name: 'COLOUR ALCHEMIST', icon: 'palette', trail: 'rainbow', hue: 300 },
-  { name: 'TYPOGRAPHER',      icon: 'letters', trail: 'letters', hue: 45 },
-  { name: 'PRODUCT DESIGNER', icon: 'cube',    trail: 'wire',    hue: 190 },
-  { name: 'UX DESIGNER',      icon: 'phone',   trail: 'cards',   hue: 160 },
-  { name: 'GAME DESIGNER',    icon: 'headset', trail: 'pixels',  hue: 265 },
-  { name: 'MOTION DESIGNER',  icon: 'curve',   trail: 'streak',  hue: 330 },
-  { name: 'SPACE DESIGNER',   icon: 'room',    trail: 'tiles',   hue: 210 },
+  { name: 'ILLUSTRATOR',      icon: 'pencil',     trail: 'sketch',  hue: 25 },
+  { name: 'GRAPHIC DESIGNER', icon: 'pentool',    trail: 'shapes',  hue: 350 },
+  { name: 'TYPOGRAPHER',      icon: 'letters',    trail: 'letters', hue: 45 },
+  { name: 'UI DESIGNER',      icon: 'phone',      trail: 'ui',      hue: 175 },
+  { name: 'UX DESIGNER',      icon: 'flow',       trail: 'flow',    hue: 140 },
+  { name: '3D ARTIST',        icon: 'sphere',     trail: 'wire',    hue: 200 },
+  { name: 'PRODUCT DESIGNER', icon: 'cube',       trail: 'cubes',   hue: 220 },
+  { name: 'GAME DESIGNER',    icon: 'headset',    trail: 'pixels',  hue: 265 },
+  { name: 'MOTION DESIGNER',  icon: 'curve',      trail: 'streak',  hue: 330 },
+  { name: 'SPACE DESIGNER',   icon: 'room',       trail: 'tiles',   hue: 240 },
+  { name: 'COLOUR ALCHEMIST', icon: 'palette',    trail: 'rainbow', hue: 300 },
+  { name: 'PHOTOGRAPHER',     icon: 'viewfinder', trail: 'bokeh',   hue: 55 },
+  { name: 'XR DESIGNER',      icon: 'goggles',    trail: 'hex',     hue: 185 },
+  { name: 'BRAND DESIGNER',   icon: 'logo',       trail: 'stars',   hue: 10 },
+];
+// Power moves shown across the top of the screen
+const MOVES = [
+  { id: 'blast',  name: 'ENERGY BLAST', how: 'HANDS TOGETHER → PUSH' },
+  { id: 'power',  name: 'POWER UP',     how: 'ARMS OUT WIDE' },
+  { id: 'shock',  name: 'SHOCKWAVE',    how: 'FAST PUNCH' },
+  { id: 'jump',   name: 'AIR TIME',     how: 'JUMP' },
+  { id: 'switch', name: 'TRANSFORM',    how: 'BOTH HANDS UP' },
 ];
 // What the cloud host says while nobody is in front of the screen
 const INVITES = [
@@ -181,8 +195,13 @@ function addBit(kind, x, y, hue, S, vx = 0, vy = 0){
   if (bits.length > 900) bits.shift();
   const a = rnd(0, TAU), sp = rnd(.3, 2);
   bits.push({ kind, x, y, vx: vx * .2 + Math.cos(a) * sp, vy: vy * .2 + Math.sin(a) * sp - .3, life: 1, decay: rnd(.008, .018), hue: hue + rnd(-20, 20),
-    size: rnd(4, 10) * S, rot: rnd(0, TAU), vr: rnd(-.05, .05), ch: pick(LETTERS) });
+    size: rnd(4, 10) * S, rot: rnd(0, TAU), vr: rnd(-.05, .05), ch: pick(LETTERS), c: Math.random() * 1000 | 0 });
+  const b = bits[bits.length - 1];
+  if (kind === 'flow') { b.link = lastFlow && lastFlow.life > .3 && dist(lastFlow, b) < 200 * S ? lastFlow : null; lastFlow = b; b.decay *= .7; }
+  if (kind === 'bokeh') { b.size *= 1.8; b.decay *= .7; }
 }
+let lastFlow = null;
+const FLAT = ['#ff4d5e', '#ffd23f', '#3ab0ff', '#ffffff'];
 function drawBits(k, t){
   for (let i = bits.length - 1; i >= 0; i--) {
     const b = bits[i]; b.life -= b.decay * k;
@@ -197,6 +216,24 @@ function drawBits(k, t){
       case 'wire': ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot); ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * .87, s * .5); ctx.lineTo(-s * .87, s * .5); ctx.closePath(); ctx.stroke(); ctx.restore(); break;
       case 'card': ctx.beginPath(); ctx.roundRect(b.x - s, b.y - s * .7, s * 2, s * 1.4, s * .3); ctx.stroke(); ctx.beginPath(); ctx.moveTo(b.x - s * .6, b.y); ctx.lineTo(b.x + s * .3, b.y); ctx.stroke(); break;
       case 'diamond': ctx.beginPath(); ctx.moveTo(b.x, b.y - s * .7); ctx.lineTo(b.x + s * .7, b.y); ctx.lineTo(b.x, b.y + s * .7); ctx.lineTo(b.x - s * .7, b.y); ctx.closePath(); ctx.fill(); break;
+      case 'shape': ctx.fillStyle = FLAT[b.c % 4]; ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot); ctx.beginPath();
+        if (b.c % 3 === 0) ctx.arc(0, 0, s * .7, 0, TAU); else if (b.c % 3 === 1) ctx.rect(-s * .6, -s * .6, s * 1.2, s * 1.2); else { ctx.moveTo(0, -s * .8); ctx.lineTo(s * .7, s * .5); ctx.lineTo(-s * .7, s * .5); ctx.closePath(); }
+        ctx.fill(); ctx.restore(); break;
+      case 'ui': ctx.beginPath();
+        if (b.c % 3 === 0) { ctx.roundRect(b.x - s, b.y - s * .45, s * 2, s * .9, s * .45); ctx.stroke(); ctx.beginPath(); ctx.arc(b.x + (b.c % 2 ? s * .55 : -s * .55), b.y, s * .3, 0, TAU); ctx.fill(); }
+        else if (b.c % 3 === 1) { ctx.moveTo(b.x - s * 1.2, b.y); ctx.lineTo(b.x + s * 1.2, b.y); ctx.stroke(); ctx.beginPath(); ctx.arc(b.x + (b.c % 7 / 3 - 1) * s, b.y, s * .3, 0, TAU); ctx.fill(); }
+        else { ctx.roundRect(b.x - s * 1.1, b.y - s * .5, s * 2.2, s, s * .25); ctx.stroke(); ctx.beginPath(); ctx.moveTo(b.x - s * .5, b.y); ctx.lineTo(b.x + s * .5, b.y); ctx.stroke(); }
+        break;
+      case 'flow': ctx.beginPath(); ctx.arc(b.x, b.y, s * .45, 0, TAU); ctx.stroke();
+        if (b.link && b.link.life > 0 && dist(b, b.link) < s * 14) { ctx.globalAlpha = Math.min(a, b.link.life) * .7; ctx.beginPath(); ctx.moveTo(b.link.x, b.link.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+        break;
+      case 'cube': { const r = s * .7; ctx.beginPath();
+        for (let i = 0; i < 6; i++) { const an = i * Math.PI / 3 + Math.PI / 6; i ? ctx.lineTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r) : ctx.moveTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r); }
+        ctx.closePath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y + r); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + Math.cos(-Math.PI / 6 - Math.PI * 2 / 3) * r, b.y + Math.sin(-Math.PI / 6 - Math.PI * 2 / 3) * r);
+        ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + Math.cos(-Math.PI / 6) * r, b.y + Math.sin(-Math.PI / 6) * r); ctx.stroke(); break; }
+      case 'bokeh': ctx.globalAlpha = a * .5; ctx.beginPath(); ctx.arc(b.x, b.y, s, 0, TAU); ctx.fillStyle = hsl(b.hue, 80, 75, .15); ctx.fill(); ctx.stroke(); break;
+      case 'hex': ctx.beginPath(); for (let i = 0; i < 6; i++) { const an = b.rot + i * Math.PI / 3; i ? ctx.lineTo(b.x + Math.cos(an) * s * .7, b.y + Math.sin(an) * s * .7) : ctx.moveTo(b.x + Math.cos(an) * s * .7, b.y + Math.sin(an) * s * .7); } ctx.closePath(); ctx.stroke(); break;
+      case 'star': ctx.beginPath(); for (let i = 0; i < 10; i++) { const an = b.rot + i * Math.PI / 5, r = i % 2 ? s * .35 : s * .8; i ? ctx.lineTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r) : ctx.moveTo(b.x + Math.cos(an) * r, b.y + Math.sin(an) * r); } ctx.closePath(); ctx.fill(); break;
       case 'tile': ctx.beginPath(); ctx.moveTo(b.x, b.y - s * .5); ctx.lineTo(b.x + s, b.y); ctx.lineTo(b.x, b.y + s * .5); ctx.lineTo(b.x - s, b.y); ctx.closePath(); ctx.stroke(); break;
     }
   }
@@ -270,6 +307,58 @@ function drawIcon(icon, head, hue, t, alpha){
       const bx = mt ** 3 * p0[0] + 3 * mt * mt * e * p1[0] + 3 * mt * e * e * p2[0] + e ** 3 * p3[0];
       const by = mt ** 3 * p0[1] + 3 * mt * mt * e * p1[1] + 3 * mt * e * e * p2[1] + e ** 3 * p3[1];
       ctx.moveTo(bx + .06, by); ctx.arc(bx, by, .06, 0, TAU);
+      break;
+    }
+    case 'pentool': {
+      // bezier path with anchors and handles above the head, pen nib beside it
+      const w = Math.sin(t * 1.4) * .15;
+      ctx.moveTo(-.7, -1.0); ctx.bezierCurveTo(-.3, -1.5 + w, .3, -.6 - w, .7, -1.1);
+      ctx.moveTo(-.7, -1.0); ctx.lineTo(-.3, -1.5 + w); ctx.moveTo(.7, -1.1); ctx.lineTo(.3, -.6 - w);
+      for (const [px, py] of [[-.7, -1.0], [.7, -1.1]]) ctx.rect(px - .05, py - .05, .1, .1);
+      for (const [px, py] of [[-.3, -1.5 + w], [.3, -.6 - w]]) { ctx.moveTo(px + .04, py); ctx.arc(px, py, .04, 0, TAU); }
+      ctx.save(); ctx.translate(.95, -.45); ctx.rotate(-.5);
+      ctx.moveTo(0, .25); ctx.lineTo(-.12, -.05); ctx.lineTo(-.08, -.22); ctx.lineTo(.08, -.22); ctx.lineTo(.12, -.05); ctx.closePath();
+      ctx.moveTo(0, .25); ctx.lineTo(0, .02); ctx.moveTo(.035, 0); ctx.arc(0, 0, .035, 0, TAU);
+      ctx.restore();
+      break;
+    }
+    case 'flow': {
+      // user → screens → goal, a mini user flow
+      const y0 = -1.1;
+      ctx.moveTo(-.75 + .07, y0 - .08); ctx.arc(-.75, y0 - .08, .07, 0, TAU); ctx.moveTo(-.88, y0 + .1); ctx.quadraticCurveTo(-.75, y0 - .04, -.62, y0 + .1);
+      ctx.roundRect(-.38, y0 - .12, .3, .24, .05);
+      ctx.moveTo(.22, y0 - .15); ctx.lineTo(.37, y0); ctx.lineTo(.22, y0 + .15); ctx.lineTo(.07, y0); ctx.closePath();
+      ctx.moveTo(.75 + .12, y0); ctx.arc(.75, y0, .12, 0, TAU);
+      for (const [a0, a1] of [[-.55, -.42], [-.04, .04], [.41, .6]]) { ctx.moveTo(a0, y0); ctx.lineTo(a1, y0); ctx.moveTo(a1 - .05, y0 - .04); ctx.lineTo(a1, y0); ctx.lineTo(a1 - .05, y0 + .04); }
+      const d = ((t * .6) % 1) * 1.5 - .75; ctx.moveTo(d + .03, y0 + .28); ctx.arc(d, y0 + .28, .03, 0, TAU);
+      break;
+    }
+    case 'sphere': {
+      const r = .38, cy = -1.2;
+      ctx.moveTo(r, cy); ctx.arc(0, cy, r, 0, TAU);
+      for (let i = 0; i < 3; i++) { const ph = t * .9 + i * Math.PI / 3, rx = Math.abs(Math.cos(ph)) * r; ctx.moveTo(rx, cy); ctx.ellipse(0, cy, Math.max(rx, .001), r, 0, 0, TAU); }
+      for (const f of [-.5, 0, .5]) { const yy = cy + f * r, rx = Math.sqrt(1 - f * f) * r; ctx.moveTo(rx, yy); ctx.ellipse(0, yy, rx, rx * .25, 0, 0, TAU); }
+      break;
+    }
+    case 'viewfinder': {
+      const L = .2, x0 = -.8, x1 = .8, y0 = -1.0, y1 = .9;
+      for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) { ctx.moveTo(cx, cy + sy * L); ctx.lineTo(cx, cy); ctx.lineTo(cx + sx * L, cy); }
+      ctx.moveTo(-.08, -.05); ctx.lineTo(.08, -.05); ctx.moveTo(0, -.13); ctx.lineTo(0, .03);
+      ctx.stroke(); ctx.beginPath();
+      if ((t % 1.2) < .7) { ctx.save(); ctx.fillStyle = '#ff3b4a'; ctx.beginPath(); ctx.arc(x0 + .12, y0 + .14, .045, 0, TAU); ctx.fill(); ctx.restore(); }
+      break;
+    }
+    case 'goggles': {
+      ctx.roundRect(-.62, -.26, 1.24, .34, .12); ctx.moveTo(0, -.26); ctx.lineTo(0, -.12);
+      ctx.moveTo(-.62, -.1); ctx.lineTo(-.72, -.08); ctx.moveTo(.62, -.1); ctx.lineTo(.72, -.08);
+      for (let i = 0; i < 3; i++) { const r = .25 + i * .15, a = ((t * 1.5 + i * .3) % 1); ctx.moveTo(Math.cos(-2.2) * r, -.7 + Math.sin(-2.2) * r); ctx.arc(0, -.7, r, -2.2, -.94); }
+      break;
+    }
+    case 'logo': {
+      const cy = -1.18, R = .34, sp = t * .5;
+      ctx.moveTo(R, cy); ctx.arc(0, cy, R, 0, TAU);
+      for (let i = 0; i <= 10; i++) { const an = sp + i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? R * .38 : R * .82; i ? ctx.lineTo(Math.cos(an) * r, cy + Math.sin(an) * r) : ctx.moveTo(Math.cos(an) * r, cy + Math.sin(an) * r); }
+      ctx.moveTo(R + .16, cy - R + .02); ctx.arc(R + .1, cy - R + .02, .06, 0, TAU);
       break;
     }
     case 'room': {
@@ -375,7 +464,8 @@ function renderCrispPerson(tr, t, k){
     const pr = H_[H_.length - 2], sp = pr ? dist(w, pr) : 0;
     if (age < 0) continue;
     const n = (.15 + Math.min(sp * .05, 1.5)) * k;
-    const kind = { letters: 'letter', wire: 'wire', cards: 'card', pixels: 'pixel', tiles: 'tile', streak: 'diamond', rainbow: 'spark', sketch: 'spark' }[per.trail];
+    const kind = { letters: 'letter', wire: 'wire', cards: 'card', pixels: 'pixel', tiles: 'tile', streak: 'diamond', rainbow: 'spark', sketch: 'spark',
+      shapes: 'shape', ui: 'ui', flow: 'flow', cubes: 'cube', bokeh: 'bokeh', hex: 'hex', stars: 'star' }[per.trail];
     if (Math.random() < n) addBit(kind, w.x, w.y, per.trail === 'rainbow' ? t * 120 : hue, tr.S, pr ? w.x - pr.x : 0, pr ? w.y - pr.y : 0);
     if ((per.trail === 'sketch' || per.trail === 'streak') && H_.length > 3) {
       ctx.strokeStyle = hsl(hue, 80, 82); ctx.lineCap = ctx.lineJoin = 'round';
@@ -412,7 +502,7 @@ function renderCrispPerson(tr, t, k){
   chargeCrisp(tr, t);
   // both hands above the head → new superpower
   const up = h.y - h.u * .5;
-  if (!together && P[15].v > .5 && P[16].v > .5 && P[15].y < up && P[16].y < up && age > 2.5) transform(tr, t);
+  if (!together && P[15].v > .5 && P[16].v > .5 && P[15].y < up && P[16].y < up && age > 2.5) { transform(tr, t); hudHit('switch'); }
   else if (t > tr.next) transform(tr, t);
 }
 function label(h, main, small, alpha, glow, big){
@@ -420,7 +510,7 @@ function label(h, main, small, alpha, glow, big){
   ctx.font = `400 ${fs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .3}px`;
   const maxW = W / Math.max(1, tracks.length) * .88, mw = ctx.measureText(main).width;
   if (mw > maxW) fs *= maxW / mw;
-  const x = Math.round(h.x), y = Math.round(Math.max(fs * 2.4, h.y - up));
+  const x = Math.round(h.x), y = Math.round(Math.max((showText && running ? HUD_H() : 0) + fs * 1.9, h.y - up));
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
   if (small) { ctx.globalAlpha = alpha * .65; ctx.font = `300 ${fs * .45 | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .25}px`; ctx.fillText(small, x + fs * .12, y - fs * 1.05); }
   ctx.globalAlpha = alpha * (big ? 1 : .8); ctx.font = `${big ? 400 : 300} ${fs | 0}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .3}px`;
@@ -455,7 +545,7 @@ function gestures(tr, t, k, dt){
         blasts.push({ type: 'ring', x: w.x, y: w.y, t0: t, hue, S, dur: .6 });
         for (let n = 0; n < 14; n++) addBit('spark', w.x, w.y, hue, S, vx * 2, vy * 2);
         for (let n = 0; n < 5; n++) addSmoke(w.x, w.y, hue, S, vx, vy, 1.4);
-        sfx('shock', 67 + (i === 15 ? 0 : 7)); shake = Math.max(shake, 4);
+        sfx('shock', 67 + (i === 15 ? 0 : 7)); hudHit('shock'); shake = Math.max(shake, 4);
       }
     }
     tr.lp[i] = { x: w.x, y: w.y };
@@ -477,7 +567,7 @@ function gestures(tr, t, k, dt){
       tr.jumpT = t;
       const fy = ok(27) && ok(28) ? Math.max(P[27].y, P[28].y) : Math.min(H * .97, hy + sw * 2.4);
       blasts.push({ type: 'ground', x: (P[23].x + P[24].x) / 2, y: fy, t0: t, hue, S, dur: 1 });
-      sfx('jump'); shake = Math.max(shake, 10); pop('AIR TIME!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue);
+      sfx('jump'); hudHit('jump'); shake = Math.max(shake, 10); pop('AIR TIME!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue);
     }
     tr.hipY = hy;
   }
@@ -486,7 +576,7 @@ function gestures(tr, t, k, dt){
   const wide = ok(15) && ok(16) && Math.abs(P[15].x - mx) > sw * 1.2 && Math.abs(P[16].x - mx) > sw * 1.2 &&
     Math.sign(P[15].x - mx) !== Math.sign(P[16].x - mx) && Math.abs(P[15].y - my) < sw * .9 && Math.abs(P[16].y - my) < sw * .9;
   tr.aura = clamp((tr.aura || 0) + (wide ? dt / 1.2 : -dt * .7), 0, 1);
-  if (tr.aura >= 1 && !tr.powered) { tr.powered = true; pop('POWER UP!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue); sfx('power'); flashA = Math.max(flashA, .25); shake = Math.max(shake, 8); }
+  if (tr.aura >= 1 && !tr.powered) { tr.powered = true; pop('POWER UP!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue); sfx('power'); hudHit('power'); flashA = Math.max(flashA, .25); shake = Math.max(shake, 8); }
   if (tr.aura < .3) tr.powered = false;
   STATS.aura = Math.max(STATS.aura, tr.aura);
   return close;
@@ -498,7 +588,7 @@ function fire(tr, t, hue, sw){
   else blasts.push({ type: 'beam', x: o.x, y: o.y, dx: dx / l, dy: dy / l, t0: t, hue, S: tr.S, power, dur: 1.2 });
   for (let n = 0; n < 50; n++) addBit('spark', o.x, o.y, hue + rnd(-40, 40), tr.S, rnd(-30, 30), rnd(-30, 30));
   shake = 22 * power; flashA = .45 * power; tr.charge = 0;
-  pop('ENERGY BLAST!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue); sfx('blast');
+  hudHit('blast'); pop('ENERGY BLAST!', tr.head.x, tr.head.y + tr.head.u * 1.6, hue); sfx('blast');
 }
 function chargeCloud(tr, t){
   if (!(tr.charge > .02) || !tr.chargeAt) return;
@@ -658,6 +748,56 @@ function audioUpdate(t){
   set(AU.ruG.gain, STATS.aura * .5 + Math.min(shake / 40, .4), .1);
 }
 
+// =====================================================================================
+//  MOVES BAR — five outline pictograms across the top that light up when performed
+// =====================================================================================
+const hudHits = {};
+const hudHit = id => hudHits[id] = performance.now() / 1000;
+const HUD_H = () => clamp(H * .14, 84, 160);
+function drawPicto(id, x, y, s){
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineWidth = 1.7 / s; ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath();
+  const head = (hx, hy) => { ctx.moveTo(hx + .07, hy); ctx.arc(hx, hy, .07, 0, TAU); };
+  const legs = (hx, hy) => { ctx.moveTo(hx, hy); ctx.lineTo(hx - .12, hy + .3); ctx.moveTo(hx, hy); ctx.lineTo(hx + .12, hy + .3); };
+  switch (id) {
+    case 'blast': head(-.25, -.38); ctx.moveTo(-.25, -.3); ctx.lineTo(-.25, .02); legs(-.25, .02);
+      ctx.moveTo(-.25, -.22); ctx.lineTo(.0, -.17); ctx.moveTo(.11, -.17); ctx.arc(.06, -.17, .05, 0, TAU);
+      ctx.moveTo(.14, -.22); ctx.lineTo(.48, -.32); ctx.moveTo(.15, -.17); ctx.lineTo(.48, -.17); ctx.moveTo(.14, -.12); ctx.lineTo(.48, -.02); break;
+    case 'power': head(0, -.38); ctx.moveTo(0, -.3); ctx.lineTo(0, .02); legs(0, .02); ctx.moveTo(-.3, -.22); ctx.lineTo(.3, -.22);
+      ctx.moveTo(Math.cos(Math.PI * .7) * .45, -.05 + Math.sin(Math.PI * .7) * .45); ctx.arc(0, -.05, .45, Math.PI * .7, Math.PI * 1.3);
+      ctx.moveTo(Math.cos(-Math.PI * .3) * .45, -.05 + Math.sin(-Math.PI * .3) * .45); ctx.arc(0, -.05, .45, -Math.PI * .3, Math.PI * .3); break;
+    case 'shock': head(-.22, -.38); ctx.moveTo(-.22, -.3); ctx.lineTo(-.22, .02); legs(-.22, .02);
+      ctx.moveTo(-.22, -.22); ctx.lineTo(.12, -.22); ctx.moveTo(-.22, -.22); ctx.lineTo(-.34, -.1); ctx.lineTo(-.24, -.02);
+      ctx.moveTo(.2, -.36); ctx.arc(.16, -.22, .14, -1.3, 1.3); ctx.moveTo(.3, -.44); ctx.arc(.18, -.22, .25, -1.1, 1.1);
+      for (const dy of [-.32, -.22, -.12]) { ctx.moveTo(-.5, dy); ctx.lineTo(-.4, dy); } break;
+    case 'jump': head(0, -.44); ctx.moveTo(0, -.36); ctx.lineTo(0, -.08); ctx.moveTo(0, -.3); ctx.lineTo(-.2, -.46); ctx.moveTo(0, -.3); ctx.lineTo(.2, -.46);
+      ctx.moveTo(0, -.08); ctx.lineTo(-.13, .05); ctx.lineTo(-.05, .16); ctx.moveTo(0, -.08); ctx.lineTo(.13, .05); ctx.lineTo(.05, .16);
+      ctx.moveTo(-.4, .42); ctx.lineTo(.4, .42); ctx.moveTo(-.12, .3); ctx.lineTo(-.12, .36); ctx.moveTo(.12, .3); ctx.lineTo(.12, .36); break;
+    case 'switch': head(0, -.28); ctx.moveTo(0, -.2); ctx.lineTo(0, .1); legs(0, .1); ctx.moveTo(0, -.14); ctx.lineTo(-.22, -.42); ctx.moveTo(0, -.14); ctx.lineTo(.22, -.42);
+      for (let i = 0; i < 8; i++) { const an = i * Math.PI / 4, r = i % 2 ? .04 : .11; i ? ctx.lineTo(Math.cos(an) * r, -.5 + Math.sin(an) * r) : ctx.moveTo(Math.cos(an) * r, -.5 + Math.sin(an) * r); } ctx.closePath(); break;
+  }
+  ctx.stroke(); ctx.restore();
+}
+function drawHUD(t){
+  if (!showText || !running) return;
+  const n = MOVES.length, hh = HUD_H(), cw = clamp(W * .09, 110, 200), x0 = W / 2 - cw * n / 2, ps = hh * .5, py = hh * .1 + ps * .5;
+  const dim = tracks.length ? 1 : .55, hue = pal(0, t);
+  MOVES.forEach((m, i) => {
+    const cx = x0 + cw * (i + .5), since = t - (hudHits[m.id] ?? -9), glow = clamp(1 - since / 1.6, 0, 1);
+    const prog = m.id === 'blast' ? STATS.charge : m.id === 'power' ? STATS.aura : 0, lit = Math.max(glow, prog);
+    if (lit > 0) { const r = ps * (.7 + glow * .5); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = lit * .8; ctx.drawImage(spark(hue), cx - r, py - r, r * 2, r * 2); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.globalAlpha = (.45 + lit * .55) * dim; ctx.strokeStyle = lit > .05 ? hsl(hue, 90, 88) : '#fff';
+    drawPicto(m.id, cx, py, ps * (1 + glow * .15));
+    if (prog > .02) { ctx.globalAlpha = 1; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, py, ps * .62, -Math.PI / 2, -Math.PI / 2 + TAU * prog); ctx.stroke(); }
+    const fs = clamp(cw * .085, 9, 15);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
+    ctx.globalAlpha = (.6 + lit * .4) * dim; ctx.font = `${lit > .05 ? 600 : 400} ${fs}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .18}px`;
+    ctx.fillText(m.name, cx + fs * .09, py + ps * .62 + fs * 1.1);
+    ctx.globalAlpha = .4 * dim; ctx.font = `300 ${fs * .72}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${fs * .08}px`;
+    ctx.fillText(m.how, cx, py + ps * .62 + fs * 2.3);
+  });
+  ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
+}
+
 // high-five / hands close together → collab
 function collabs(t, k){
   for (let i = 0; i < tracks.length; i++) for (let j = i + 1; j < tracks.length; j++) {
@@ -805,6 +945,7 @@ function frame(now){
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (flashA > 0) { ctx.globalAlpha = flashA; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; flashA = Math.max(0, flashA - .04 * k); }
   drawPops(t);
+  drawHUD(t);
   renderHostCrisp(t);
   drawUI(t);
   audioUpdate(t);
