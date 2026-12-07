@@ -633,7 +633,7 @@ function solve(A,b){        // small dense linear system, Gaussian elimination w
 // Line a shot up with the main shot: corner detection is a few pixels off and cards bend a little.
 // Find the best small shift for each block (on contrast-normalised brightness, so glare matters less),
 // smooth the shifts, then resample the shot.
-export function alignTo(main, shot){
+export function alignTo(main, shot, big=null, ow=0, oh=0){
   const L=c=>{ const d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data, o=new Float32Array(AW*AH);
     for(let i=0;i<o.length;i++) o[i]=d[i*4]*0.299+d[i*4+1]*0.587+d[i*4+2]*0.114; return o; };
   const A=L(main), B=L(shot), BS=48, S=8, gx=Math.ceil(AW/BS), gy=Math.ceil(AH/BS);
@@ -668,17 +668,20 @@ export function alignTo(main, shot){
     for(let j=-2;j<=2;j++) for(let i=-2;i<=2;i++){ const X=bx+i, Y=by+j; if(X<0||Y<0||X>=gx||Y>=gy) continue;
       const w=conf[Y*gx+X]*Math.exp(-(i*i+j*j)/2); wx+=w*fx[Y*gx+X]; wy+=w*fy[Y*gx+X]; ws+=w; }
     sx[by*gx+bx]=ws>0?wx/ws:G[0]; sy[by*gx+bx]=ws>0?wy/ws:G[1]; }
-  const sd=shot.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
-  const out=document.createElement('canvas'); out.width=AW; out.height=AH;
-  const oc=out.getContext('2d'), img=oc.createImageData(AW,AH), od=img.data;
+  // apply the shift field: to the analysis-size shot, or (big) to a larger straightened copy of the same shot
+  const src=big||shot, SW=src.width, SH=src.height, OW=ow||SW, OH=oh||SH, kx=AW/OW, ky=AH/OH, ux=SW/AW, uy=SH/AH;
+  const sd=src.getContext('2d',{willReadFrequently:true}).getImageData(0,0,SW,SH).data;
+  const out=document.createElement('canvas'); out.width=OW; out.height=OH;
+  const oc=out.getContext('2d'), img=oc.createImageData(OW,OH), od=img.data;
   const field=(F,x,y)=>{ const u=Math.min(gx-1,Math.max(0,x/BS-0.5)), v=Math.min(gy-1,Math.max(0,y/BS-0.5)), i=Math.floor(u), j=Math.floor(v),
     i1=Math.min(gx-1,i+1), j1=Math.min(gy-1,j+1), a=u-i, b=v-j;
     return (F[j*gx+i]*(1-a)+F[j*gx+i1]*a)*(1-b)+(F[j1*gx+i]*(1-a)+F[j1*gx+i1]*a)*b; };
-  for(let y=0;y<AH;y++) for(let x=0;x<AW;x++){
-    const X=Math.min(AW-1.001,Math.max(0,x+field(sx,x,y))), Y=Math.min(AH-1.001,Math.max(0,y+field(sy,x,y)));
-    const i=Math.floor(X), j=Math.floor(Y), a=X-i, b=Y-j, o=(y*AW+x)*4;
-    for(let ch=0;ch<3;ch++){ const p=(j*AW+i)*4+ch;
-      od[o+ch]=(sd[p]*(1-a)+sd[p+4]*a)*(1-b)+(sd[p+AW*4]*(1-a)+sd[p+AW*4+4]*a)*b; }
+  for(let y=0;y<OH;y++) for(let x=0;x<OW;x++){
+    const ax=(x+0.5)*kx-0.5, ay=(y+0.5)*ky-0.5;                // this pixel in analysis coordinates
+    const X=Math.min(SW-1.001,Math.max(0,(ax+field(sx,ax,ay)+0.5)*ux-0.5)), Y=Math.min(SH-1.001,Math.max(0,(ay+field(sy,ax,ay)+0.5)*uy-0.5));
+    const i=Math.floor(X), j=Math.floor(Y), a=X-i, b=Y-j, o=(y*OW+x)*4;
+    for(let ch=0;ch<3;ch++){ const p=(j*SW+i)*4+ch;
+      od[o+ch]=(sd[p]*(1-a)+sd[p+4]*a)*(1-b)+(sd[p+SW*4]*(1-a)+sd[p+SW*4+4]*a)*b; }
     od[o+3]=255;
   }
   oc.putImageData(img,0,0); return out;
@@ -810,4 +813,45 @@ export function foilSet(main, shots, mainDir=[0,0]){
     for(let i=0;i<N;i++){ for(let ch=0;ch<3;ch++) img.data[i*4+ch]=Math.min(255,out[ch][i]*scale); img.data[i*4+3]=255; }
     ctx.putImageData(img,si*AW,0); });
   return { canvas:atlas, dirs:shots.map(s=>[s.dir[0]-mainDir[0], s.dir[1]-mainDir[1]]), scale };
+}
+
+// Standard back: is this straightened photo the right way up? Matches the logo text ("ULTRAMAN / CARD GAME") of the
+// clean built-in back, upright and turned, with a small position search. Glare and the swirl change between photos;
+// the logo letters don't. Returns true if the photo is upside down.
+export function logoUpsideDown(can, backCan){
+  const W=150, H=210, wh=c=>{ const t=document.createElement('canvas'); t.width=W; t.height=H; const x=t.getContext('2d',{willReadFrequently:true});
+    x.drawImage(c,0,0,W,H); const d=x.getImageData(0,0,W,H).data, L=new Float32Array(W*H);
+    for(let i=0;i<L.length;i++) L[i]=Math.min(d[i*4],d[i*4+1],d[i*4+2]);
+    const B=blur(L,W,H,4); for(let i=0;i<L.length;i++) L[i]-=B[i]; return L; };
+  const T=wh(backCan), P=wh(can), y0=Math.round(H*.40), y1=Math.round(H*.60), x0=Math.round(W*.12), x1=Math.round(W*.88);
+  const score=(img,rot)=>{ let best=-2;
+    for(let dy=-12;dy<=12;dy+=2) for(let dx=-8;dx<=8;dx+=2){
+      let st=0,sp=0,n=0; for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){ const X=x+dx,Y=y+dy, j=rot?(H-1-Y)*W+(W-1-X):Y*W+X; st+=T[y*W+x]; sp+=img[j]; n++; }
+      st/=n; sp/=n; let ab=0,aa=0,bb=0;
+      for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){ const X=x+dx,Y=y+dy, j=rot?(H-1-Y)*W+(W-1-X):Y*W+X, a=T[y*W+x]-st, b=img[j]-sp; ab+=a*b; aa+=a*a; bb+=b*b; }
+      best=Math.max(best,ab/Math.sqrt(aa*bb+1e-9)); }
+    return best; };
+  return score(P,true) > score(P,false) + 0.1;
+}
+
+// ---------- photo set: the real photos, lined up with the straight one, for the viewer to swap between ----------
+// mainSmall: straight shot at analysis size. shots: [{small, big (straightened, any size), dir}].
+// Each is lined up with the main picture, exposure-matched (phones change it between shots) and put in a 2-column atlas.
+export const SW_=640, SH_=894;
+export function photoSet(mainSmall, shots, mainDir=[0,0]){
+  shots=shots.slice(0,4);
+  const n=shots.length, cols=Math.min(2,n), rows=Math.ceil(n/cols);
+  const atlas=document.createElement('canvas'); atlas.width=SW_*cols; atlas.height=SH_*rows;
+  const ctx=atlas.getContext('2d'), md=mainSmall.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
+  shots.forEach((s,k)=>{
+    const al=alignTo(mainSmall, s.small, s.big, SW_, SH_), small=alignTo(mainSmall, s.small);
+    const sd=small.getContext('2d',{willReadFrequently:true}).getImageData(0,0,AW,AH).data;
+    const g=al.getContext('2d',{willReadFrequently:true}), img=g.getImageData(0,0,SW_,SH_), d=img.data;
+    for(let ch=0;ch<3;ch++){ const rs=[];
+      for(let p=ch;p<sd.length;p+=4*7){ const a=md[p], v=sd[p]; if(a>25&&a<225&&v>25&&v<225) rs.push(a/v); }
+      const r=Math.min(1.5,Math.max(0.67,quantile(rs,0.5)||1));
+      for(let p=ch;p<d.length;p+=4) d[p]=Math.min(255,d[p]*r); }
+    ctx.putImageData(img,(k%cols)*SW_,Math.floor(k/cols)*SH_);
+  });
+  return { canvas:atlas, cols, rows, dirs:shots.map(s=>[s.dir[0]-mainDir[0], s.dir[1]-mainDir[1]]) };
 }

@@ -1,5 +1,5 @@
 // Offline card viewer: everything runs in this one file. Cards are kept in this browser (IndexedDB).
-import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, foilSet, viewDir, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
+import { loadPhoto, findCard, detectCorners, skewOf, orientLike, warp, shineMap, photoSet, SW_, SH_, viewDir, logoUpsideDown, backMaskFrom, toBlob, scaled, TW, TH, THW, THH, AW, AH } from '../../card-site/public/js/process.js';
 import { createViewer } from '../../card-site/public/js/card3d.js';
 import BACK from '../../card-site/public/assets/back.jpg';
 import BACKMASK from '../../card-site/public/assets/backmask.jpg';
@@ -51,8 +51,9 @@ async function finishShot(s, photo) {
   s.pw = photo.width; s.ph = photo.height;
   s.skew = skewOf(s.corners);
   s.small = warp(photo, s.corners, AW, AH);
-  if (s.url) URL.revokeObjectURL(s.url);
+  const old = s.url;                       // make the new preview first: a redraw meanwhile still has a working picture
   s.url = URL.createObjectURL(await toBlob(scaled(s.small, 260, 363), 0.8));
+  if (old) URL.revokeObjectURL(old);
 }
 async function fillSlot(side, i, file) {
   const s = { file, busy: true }; slots[side][i] = s; err = ''; drawSlots();
@@ -65,6 +66,34 @@ async function fillSlot(side, i, file) {
     await finishShot(s, photo);
   } catch (e) { slots[side][i] = null; err = e.message; }
   s.busy = false; drawSlots();
+  orientSide(side);
+}
+// turn every tilted photo the same way up as the Straight one (or the first photo), so the previews match what gets saved
+const orienting = { front: Promise.resolve(), back: Promise.resolve() };
+let stdBackCan = null;
+const stdBack = () => stdBackCan ? Promise.resolve(stdBackCan) : new Promise((res, rej) => {
+  const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = AW; c.height = AH; c.getContext('2d').drawImage(im, 0, 0, AW, AH); res(stdBackCan = c); };
+  im.onerror = () => rej(new Error('built-in back missing')); im.src = BACK;
+});
+const turn180 = c => [c[2], c[3], c[0], c[1]];
+function orientSide(side) {
+  orienting[side] = orienting[side].then(async () => {
+    // standard back: every photo (the Straight one too) by the logo of the clean built-in back
+    if (side === 'back') for (const s of slots.back) {
+      if (!s || s.busy || !s.small || !s.knownBack || s.logoChecked) continue;
+      if (logoUpsideDown(s.small, await stdBack())) { const photo = await loadPhoto(s.file); s.corners = turn180(s.corners); await finishShot(s, photo); }
+      s.logoChecked = true;
+    }
+    const list = slots[side], ref = list[0] && !list[0].busy && list[0].small ? list[0] : list.find(x => x && !x.busy && x.small);
+    if (!ref) return;
+    for (const s of list) {
+      if (!s || s === ref || s.busy || !s.small || s.orientedTo === ref || s.logoChecked) continue;
+      const photo = await loadPhoto(s.file), c = orientLike(ref.small, photo, s.corners);
+      if (c !== s.corners) { s.corners = c; await finishShot(s, photo); }
+      s.orientedTo = ref;
+    }
+    drawSlots();
+  }).catch(() => {});
 }
 const pickFiles = (accept, multiple, fn) => {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept; inp.multiple = multiple; inp.className = 'sr';
@@ -78,7 +107,7 @@ function removeBtn(fn) {
 function photoTile(side, i) {
   const s = slots[side][i];
   if (!s) {
-    const el = tile(['+ Straight<small>phone flat above the card</small>', '+ Tilted left<small>card tilted ~30°, foil shining</small>', '+ Tilted right<small>card tilted ~30°, foil shining</small>',
+    const el = tile(['+ Straight<small>phone flat above the card</small>', '+ Tilted left<small>card tilted ~30°, shine showing</small>', '+ Tilted right<small>card tilted ~30°, shine showing</small>',
       '+ Tilted up<small>optional · top edge lifted</small>', '+ Tilted down<small>optional · bottom edge lifted</small>'][i], i > 2 ? 'opt' : '');
     el.prepend(pickFiles('image/*', true, files => {
       // several photos chosen at once fill the empty photo slots in order
@@ -105,39 +134,45 @@ function drawSlots() {
   const hasFront = slots.front.some(Boolean), fewFront = slots.front.filter(Boolean).length < 3;
   $('save').disabled = saving || busy || !hasFront || !$('cname').value.trim();
   if (!saving) setStatus(err || (!hasFront ? 'Add the front photos.' : !$('cname').value.trim() ? 'Type a name.' : busy ? 'Reading…'
-    : fewFront ? 'Tip: add both tilted photos so the foil shine matches the real card.' : ''));
+    : fewFront ? 'Tip: add both tilted photos so turning the card and the light shows its real shine.' : ''));
 }
 const setStatus = t => $('status').textContent = t;
 $('cname').oninput = drawSlots;
 
-// One side: the straight photo is the sharp picture; the tilted photos add the real foil light as the card turns.
+// One side: the straight photo is the sharp picture; the viewer crossfades to the tilted photos as the card turns or the light moves.
 async function buildSide(slotList, side) {
   // the photo in the Straight slot is the picture; if that slot is empty, the least skewed photo
   const list = slotList.filter(Boolean);
   const main = slotList[0] || list.reduce((a, b) => b.skew < a.skew ? b : a);
-  for (const s of list) if (s !== main) {          // turn the tilted photos the same way up as the main one
+  for (const s of list) if (s !== main && !s.logoChecked) {          // turn the tilted photos the same way up as the main one
     const ph = await loadPhoto(s.file), c = orientLike(main.small, ph, s.corners);
     if (c !== s.corners) { s.corners = c; s.small = warp(ph, c, AW, AH); }
   }
   const full = warp(await loadPhoto(main.file), main.corners, TW, TH);
-  // tilted photos add the foil light; ones taken from (almost) the same angle as the picture or as each other add nothing new
+  // tilted photos to swap to; ones taken from (almost) the same angle as the picture or as each other add nothing new
   const md = viewDir(main.corners, main.pw, main.ph), others = [], taken = [md];
   for (const s of list) if (s !== main) {
     s.dir = viewDir(s.corners, s.pw, s.ph);
     if (taken.every(t => Math.hypot(s.dir[0] - t[0], s.dir[1] - t[1]) >= 0.12)) { others.push(s); taken.push(s.dir); }
   }
   const standard = side === 'back' && list.every(s => s.knownBack);
-  let foil = null, shine = null;
+  let photos = null, shine = null;
   if (others.length) {
     setStatus('Lining up the tilted photos…'); await new Promise(r => setTimeout(r, 0));
-    foil = foilSet(main.small, others.map(s => ({ can: s.small, dir: s.dir })), md);
     shine = shineMap(main.small, others.map(s => s.small));
+    // the standard back is shown as the clean built-in picture (no room shadows), so it doesn't swap to the real photos
+    if (!standard) {
+      const shots = [];
+      for (const s of others) shots.push({ small: s.small, big: warp(await loadPhoto(s.file), s.corners, SW_, SH_), dir: s.dir });
+      photos = photoSet(main.small, shots, md);
+    }
   }
-  return { full, shine, foil, standard };
+  return { full, shine, photos, standard };
 }
 $('save').onclick = async () => {
   saving = true; $('save').disabled = true; setStatus('Making the 3D card…');
   try {
+    await orienting.front; await orienting.back;
     const fr = await buildSide(slots.front, 'front');
     const bk = slots.back.some(Boolean) ? await buildSide(slots.back, 'back') : null;
     // photos of the standard back use the clean built-in back (no room shadow); the angles still add the real glare
@@ -149,10 +184,10 @@ $('save').onclick = async () => {
       finish: fr.shine ? (fr.shine.strength > SHINY ? 'gloss' : 'matte') : 'gloss',
       front: await toBlob(fr.full, 0.88), thumb: await toBlob(scaled(fr.full, THW, THH), 0.8),
       shine: fr.shine ? await toBlob(fr.shine.canvas, 0.9) : null,
-      foil: fr.foil ? await toBlob(fr.foil.canvas, 0.92) : null, foilDirs: fr.foil?.dirs || null, foilScale: fr.foil?.scale || 1,
+      photos: fr.photos ? await toBlob(fr.photos.canvas, 0.9) : null, photoDirs: fr.photos?.dirs || null, photoGrid: fr.photos ? [fr.photos.cols, fr.photos.rows] : null,
       back: own ? await toBlob(bk.full, 0.88) : null, backmask: own ? await toBlob(backMaskFrom(bk.full), 0.85) : null,
       backshine: own && bk.shine ? await toBlob(bk.shine.canvas, 0.9) : null,
-      backFoil: bk?.foil ? await toBlob(bk.foil.canvas, 0.92) : null, backFoilDirs: bk?.foil?.dirs || null, backFoilScale: bk?.foil?.scale || 1,
+      backPhotos: bk?.photos ? await toBlob(bk.photos.canvas, 0.9) : null, backPhotoDirs: bk?.photos?.dirs || null, backPhotoGrid: bk?.photos ? [bk.photos.cols, bk.photos.rows] : null,
     };
     await db.put(rec);
     for (const s of [...slots.front, ...slots.back]) if (s?.url) URL.revokeObjectURL(s.url);
@@ -502,8 +537,8 @@ async function openCard(id) {
     $('name').textContent = c.name; $('msg').textContent = '';
     await viewer.show({ front: url(c.front), finish: c.finish, shine: url(c.shine),
       back: url(c.back) || BACK, backMask: url(c.backmask) || BACKMASK, backShine: c.back ? url(c.backshine) : null,
-      foil: url(c.foil), foilDirs: c.foilDirs, foilScale: c.foilScale,
-      backFoil: url(c.backFoil), backFoilDirs: c.backFoilDirs, backFoilScale: c.backFoilScale });
+      photos: url(c.photos), photoDirs: c.photoDirs, photoGrid: c.photoGrid,
+      backPhotos: url(c.backPhotos), backPhotoDirs: c.backPhotoDirs, backPhotoGrid: c.backPhotoGrid });
     document.body.dataset.ready = '1';
   } catch (e) { console.error(e); $('msg').textContent = e.message || String(e); document.body.dataset.ready = 'error'; }
 }
