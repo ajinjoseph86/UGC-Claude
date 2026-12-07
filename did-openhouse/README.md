@@ -33,7 +33,7 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 - High-five a friend → "COLLAB MODE" light bridge
 - The whole scene slowly drifts through light palettes (dawn, aurora, sunset, ocean, dusk)
 
-**Simple mode (default, best for a crowd):** four solo super moves (top bar: "SUPER MOVES · SOLO"), plus team moves for 2+ people.
+**Simple mode (default, best for a crowd):** three solo super moves (top bar: "SUPER MOVES · SOLO"), plus team moves for 2+ people.
 - **Energy Blast:** hold both hands together in front of you (a glowing ball charges), then push and a beam fires.
   Works facing the screen **or turned fully side-on** (push forward from the hip like a power blast).
 - **Big Heart:** curve both arms up so your hands meet on or above your head, elbows out to the sides, and hold for about
@@ -41,9 +41,6 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
   and crossed arms don't count. `node tools/heart-test.js` re-runs the detector tests (`?hearthold=0.4` makes it quicker).
 - **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
   bursts with confetti, "BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
-- **Fist Paint:** close your hand into a fist and move it to paint glowing rainbow strokes in the air. Open your hand
-  to stop. The paint fades away by itself after about 4 seconds (`?paintfade=6` for longer, `?paint=0` turns it off).
-  It uses a second small hand model (`models/hand_landmarker.task`) that runs offline; if a PC is too slow, turn it off.
 - **Jump music:** as soon as anyone starts jumping, a bouncy little band kicks in (drums, bass, chords and a catchy
   melody, all generated live). It keeps playing while anyone keeps jumping and fades out a few seconds after they stop.
   Each jump's "bloop" plays a note from the current chord, so jumping plays along with the song. Press **B** to turn it off.
