@@ -63,9 +63,6 @@ const VOICE = URLP.get('voice') !== '0';         // cute voice that says each mo
 const GAME_SEC = +URLP.get('gametime') || 60;   // DESIGN DASH time limit (seconds)
 const TARGET = +URLP.get('target') || 15;        // first player to this score wins
 const DETECT_MS = 40;
-// FIST PAINT: close your hand into a fist and move it to paint glowing strokes that slowly fade (?paint=0 turns it off)
-const PAINT = URLP.get('paint') !== '0';
-const PAINT_FADE = +URLP.get('paintfade') || 4;   // seconds before paint fades away
 // LEGENDARY: about 1 in LEGEND_N new people get a rare golden title (?legend=15; ?legend=0 turns it off)
 const LEGEND_N = +(URLP.get('legend') ?? 15);
 const LEGENDS = ['CREATIVE DIRECTOR', 'ART DIRECTOR', 'DESIGN VISIONARY', 'DESIGN LEGEND'];
@@ -102,13 +99,12 @@ const MOVES = [
   { id: 'collab', name: 'COLLAB',       how: 'HIGH-FIVE' },
   { id: 'shake',    name: 'TEAMWORK',   how: 'HOLD HANDS WITH A FRIEND' },
   { id: 'highfive', name: 'HIGH FIVE',  how: 'HIGH-FIVE A FRIEND' },
-  { id: 'paint',    name: 'FIST PAINT', how: 'MAKE A FIST & MOVE' },
 ];
 // the moves bar alternates between these two groups
 const GROUPS = FULL ? [
   { title: 'POWER MOVES',  ids: ['blast', 'power', 'shock', 'jump', 'switch'] },
   { title: 'DESIGN MOVES', ids: ['draw', 'splash', 'frame', 'heart', 'collab'] },
-] : [{ title: 'SUPER MOVES', sub: 'SOLO', ids: PAINT ? ['blast', 'heart', 'jump', 'paint'] : ['blast', 'heart', 'jump'] }, { title: 'TEAM MOVES', sub: 'MIN 2 PEOPLE', ids: ['shake', 'highfive'] }];
+] : [{ title: 'SUPER MOVES', sub: 'SOLO', ids: ['blast', 'heart', 'jump'] }, { title: 'TEAM MOVES', sub: 'MIN 2 PEOPLE', ids: ['shake', 'highfive'] }];
 // RP "Greater Me" lines (edit freely)
 const GREATER = { team: 'TOGETHER, WE ACHIEVE GREATER', me: 'DISCOVER A GREATER ME', burst: 'THAT\'S A GREATER YOU!' };
 // What the cloud host says while nobody is in front of the screen
@@ -124,7 +120,7 @@ const INVITES = [
   () => !FULL ? ['TRY AN ENERGY BLAST', 'HANDS TOGETHER… THEN PUSH!'] : REC.best ? [`TODAY'S FASTEST: ${REC.best}s`, `JUMP 3 TIMES · RACE TO ${TARGET} · BEAT IT!`] : ['JUMP 3 TIMES', 'TO PLAY DESIGN DASH'],
 ];
 // Rotating tips while people are playing
-const TIPS = !FULL ? [...(PAINT ? ['MAKE A FIST AND MOVE IT TO PAINT'] : []), 'HANDS TOGETHER, CHARGE… THEN PUSH!', 'MAKE A HEART OVER YOUR HEAD', 'JUMP 10 TIMES TO BURST YOUR BUBBLE', 'HOLD HANDS WITH A FRIEND · NICE TEAMWORK', 'HIGH-FIVE A FRIEND', 'TRY AN ENERGY BLAST WITH A FRIEND', `THIS COULD BE YOU · ${TITLE}`, `${GREATER.me} · ${TITLE}`, GREATER.team] : ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
+const TIPS = !FULL ? ['HANDS TOGETHER, CHARGE… THEN PUSH!', 'MAKE A HEART OVER YOUR HEAD', 'JUMP 10 TIMES TO BURST YOUR BUBBLE', 'HOLD HANDS WITH A FRIEND · NICE TEAMWORK', 'HIGH-FIVE A FRIEND', 'TRY AN ENERGY BLAST WITH A FRIEND', `THIS COULD BE YOU · ${TITLE}`, `${GREATER.me} · ${TITLE}`, GREATER.team] : ['JUMP 3 TIMES IN A ROW TO PLAY DESIGN DASH', 'HOLD BOTH HANDS UP TO SWITCH YOUR SUPERPOWER', 'ONE HAND UP TO DRAW IN THE AIR', 'CLAP TO SPLASH PAINT', 'FRAME A SHOT WITH YOUR HANDS', 'HIGH-FIVE A FRIEND TO COLLAB', `THIS COULD BE YOU · ${TITLE}`];
 
 document.getElementById('mainT').textContent = TITLE;
 document.getElementById('subT').textContent = SUB;
@@ -137,10 +133,23 @@ const video = $('#video'), cv = $('#cv'), ctx = cv.getContext('2d', { alpha: fal
 const cloudCv = document.createElement('canvas'), cctx = cloudCv.getContext('2d');
 const bgCv = document.createElement('canvas'), bctx = bgCv.getContext('2d', { alpha: false });
 let W, H;
+// a 4K TV would mean 4× the pixels to paint every frame for no visible gain on soft clouds: draw at most 1920 wide and let the
+// browser scale it up (?res=1280 for a slow PC, ?res=3840 to turn the cap off)
+const RES = +URLP.get('res') || 1920;
+// AUTO QUALITY: if the frame rate drops, use fewer cloud puffs / sparkles and a softer cloud layer; step back up when it recovers
+let QL = 0, qlT = 0, qlGood = 0;
+const QK = [1, .72, .5], cloudQ = () => CLOUD_Q + QL;
+function sizeCloud(){ const q = cloudQ(); cloudCv.width = Math.ceil(W / q); cloudCv.height = Math.ceil(H / q); cctx.setTransform(1 / q, 0, 0, 1 / q, 0, 0); }
+function qualityStep(t){
+  if (t - qlT < 2.5) return; qlT = t;
+  if (fps && fps < 42 && QL < QK.length - 1) { QL++; qlGood = -2; sizeCloud(); console.info('auto quality: lower', QL, (fps | 0) + ' fps'); }
+  else if (fps > 56 && QL > 0 && ++qlGood >= 4) { QL--; qlGood = 0; sizeCloud(); console.info('auto quality: higher', QL); }
+  else if (fps <= 56) qlGood = Math.min(qlGood, 0);
+}
 function resize(){
-  W = cv.width = innerWidth; H = cv.height = innerHeight;
-  cloudCv.width = Math.ceil(W / CLOUD_Q); cloudCv.height = Math.ceil(H / CLOUD_Q);
-  cctx.setTransform(1 / CLOUD_Q, 0, 0, 1 / CLOUD_Q, 0, 0); // draw clouds in screen coordinates
+  const sc = Math.min(1, RES / innerWidth);
+  W = cv.width = Math.round(innerWidth * sc); H = cv.height = Math.round(innerHeight * sc);
+  sizeCloud(); // clouds are drawn in screen coordinates on a smaller canvas
   bgCv.width = Math.ceil(W / 8); bgCv.height = Math.ceil(H / 8); bctx.setTransform(1 / 8, 0, 0, 1 / 8, 0, 0);
 }
 addEventListener('resize', resize); resize();
@@ -246,7 +255,7 @@ function scatter(body, power){ for (const d of body) { const a = rnd(0, TAU), s 
 // free smoke puffs (hand trails, bursts) on the cloud layer
 const smoke = [];
 // with 3+ people the screen gets busy, so every person gets fewer cloud puffs, smoke and sparkles
-const crowdK = () => tracks.length > 3 ? .45 : tracks.length > 2 ? .6 : 1;
+const crowdK = () => (tracks.length > 3 ? .45 : tracks.length > 2 ? .6 : 1) * QK[QL];
 function addSmoke(x, y, hue, S, vx = 0, vy = 0, size = 1){
   const ck = crowdK(); if (ck < 1 && Math.random() > ck) return;
   while (smoke.length > 700 * ck) smoke.shift();
@@ -824,7 +833,6 @@ function gestures(tr, t, k, dt){
   if (tr.aura < .3) tr.powered = false;
   STATS.aura = Math.max(STATS.aura, tr.aura);
   if (FULL) designMoves(tr, t, k, dt, sw, close);
-  if (PAINT) paintStep(tr, t, bw);
   return close;
 }
 function fire(tr, t, hue, sw){
@@ -1427,90 +1435,6 @@ function designMoves(tr, t, k, dt, sw, close){
     if (tr.frameHold > .9 && t - (tr.shotT ?? -9) > 3) { tr.shotT = t; pendingShot = { x: x0, y: y0, w: x1 - x0, h, hue }; hudHit('frame'); sfx('shutter'); flashA = Math.max(flashA, .6); }
   }
 }
-// ---- FIST PAINT ----
-// The hand model looks at a small zoomed-in square around each raised hand (cut from the camera image), so it still
-// sees the hand clearly when the person is far away. The stroke itself follows the body tracker's wrist, which never drops out;
-// the hand model only decides "fist or open". Blurry fast hands keep their last answer for a moment, so strokes don't break.
-const handCv = document.createElement('canvas'); handCv.width = handCv.height = 224;
-const handCx = handCv.getContext('2d');
-// fingertip curl measured on real hand photos: fist .8, thumbs-up .8, pointing 1.0, peace sign 1.27, open hand 2.0+
-// so a fist (or pointing finger) paints, but a peace sign for the camera doesn't
-const FIST_ON = 1.12, FIST_OFF = 1.45, FIST_KEEP = 1;   // seconds a fist reading lasts (fast hands blur)
-let handMs = 8, handBudget = 0, handLastT = 0, handLooks = 0;   // hand looks get at most ~1/4 of the time, so slow PCs stay smooth
-const handCentre = (R, i, e) => ({ x: R[i].x + (R[i].x - R[e].x) * .35, y: R[i].y + (R[i].y - R[e].y) * .35 });
-const paintLine = R => { const sy = (R[11].y + R[12].y) / 2, hy = R[23].v > .3 && R[24].v > .3 ? (R[23].y + R[24].y) / 2 : sy + dist(R[11], R[12]) * 1.3;
-  return (sy + hy) / 2; };   // a hand must be above the middle of the body to paint (relaxed hands hanging down look curled too)
-function handStep(t){
-  const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !handLm) return;
-  const s = Math.max(W / vw, H / vh), ox = (W - vw * s) / 2, oy = (H - vh * s) / 2, cands = [];
-  for (const tr of tracks) { if (t - tr.seen > .15) continue;
-    const R = tr.raw, sw = Math.max(30, dist(R[11], R[12]), tr.sz * .9), line = paintLine(R), F = tr.fist ||= {};
-    for (const [i, e] of [[15, 13], [16, 14]]) {
-      const f = F[i] ||= { on: false, c: 1.8, t: -9, chk: -9 };
-      if (R[i].v < .3 || R[i].y > line) { f.on = false; f.c = 1.8; continue; }
-      cands.push({ f, c: handCentre(R, i, e), side: sw * 1.35, pri: t - f.chk + (f.on ? .05 : 0) });
-    } }
-  const now = performance.now(); handBudget = Math.min(handBudget + (now - handLastT) * .25, 40); handLastT = now;
-  if (!cands.length) return;
-  cands.sort((a, b) => b.pri - a.pri);
-  // at most 2 small looks per frame, the hand checked longest ago first: stays light with a crowd
-  for (let q = 0; q < Math.min(cands.length, 2) && handBudget > 0; q++) { const C = cands[q]; C.f.chk = t;
-    const side = C.side / s, vx = (W - C.c.x - ox) / s, vy = (C.c.y - oy) / s;   // screen (mirrored) → camera pixels
-    handCx.fillStyle = '#000'; handCx.fillRect(0, 0, 224, 224);
-    const x0 = Math.max(0, vx - side / 2), y0 = Math.max(0, vy - side / 2), x1 = Math.min(vw, vx + side / 2), y1 = Math.min(vh, vy + side / 2);
-    if (x1 - x0 < 8 || y1 - y0 < 8) continue;
-    const k = 224 / side; handCx.drawImage(video, x0, y0, x1 - x0, y1 - y0, (x0 - (vx - side / 2)) * k, (y0 - (vy - side / 2)) * k, (x1 - x0) * k, (y1 - y0) * k);
-    const t0 = performance.now(); let hands;
-    try { hands = handLm.detect(handCv).landmarks || []; } catch (e) { handBudget -= 20; continue; }
-    const ms = performance.now() - t0; handMs += (ms - handMs) * .2; handBudget -= ms;
-    // a PC too slow for the hand model would stutter: turn fist paint off rather than spoil everything else
-    if (++handLooks > 15 && handMs > 45) { console.warn('fist paint off: hand model too slow on this PC (' + handMs.toFixed(0) + ' ms)'); handLm = null; return; }
-    let best = null, bd = .38;   // the hand nearest the middle of the square is ours (the other hand may be in the corner)
-    for (const h of hands) { const d = Math.hypot((h[0].x + h[9].x) / 2 - .5, (h[0].y + h[9].y) / 2 - .5); if (d < bd) { bd = d; best = h; } }
-    if (!best) continue;   // no clear look (motion blur): keep the last answer for a moment
-    const palm = Math.hypot(best[0].x - best[9].x, best[0].y - best[9].y); if (palm < .03) continue;
-    const curl = [8, 12, 16, 20].reduce((a, j) => a + Math.hypot(best[j].x - best[0].x, best[j].y - best[0].y), 0) / 4 / palm;
-    const f = C.f; f.t = t; f.c += (curl - f.c) * .6;
-    if (f.on ? f.c > FIST_OFF : f.c < FIST_ON) f.on = !f.on;   // hysteresis so it doesn't flicker
-  }
-}
-const paints = [], paintOn = () => PAINT && (demo || !!handLm);   // hidden from the screen if the hand model is off
-function paintStep(tr, t, sw){
-  const P = tr.pts, line = paintLine(P);
-  for (const [i, e] of [[15, 13], [16, 14]]) {
-    const f = tr.fist?.[i];
-    let on = !!(f?.on && t - f.t < FIST_KEEP);
-    if (demo) on = P[i].y < (P[11].y + P[12].y) / 2 - sw * .2 && P[i === 15 ? 16 : 15].y > (P[11].y + P[12].y) / 2;   // demo people "make a fist" with one hand raised
-    if (tr.charge > .15 || tr.heart > .1 || t - (tr.teamT ?? -9) < .6 || P[i].v < .3 || P[i].y > line) on = false;
-    const key = 'paint' + i;
-    if (!on) { if (tr[key]) tr[key].active = false; tr[key] = null; continue; }
-    const { x, y } = handCentre(P, i, e);
-    if (!tr[key]) { tr[key] = { pts: [], hue: personHue(tr, t) + rnd(-40, 40), w: Math.max(5, sw * .1), active: true, lt: t }; paints.push(tr[key]); if (paints.length > 40) paints.shift(); hudHit('paint'); sfx('draw'); }
-    const st = tr[key], L = st.pts[st.pts.length - 1]; st.lt = t;
-    if (!L || dist(L, { x, y }) > 4) { st.pts.push({ x, y, t }); if (st.pts.length > 400) st.pts.shift(); if (Math.random() < .4) addBit('spark', x, y, st.hue + st.pts.length * 3, tr.S * .7, rnd(-8, 8), rnd(-8, 8)); }
-    hudHits.paint = t;
-  }
-}
-function drawPaint(t){
-  if (!paints.length) return;
-  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = ctx.lineJoin = 'round';
-  for (let i = paints.length - 1; i >= 0; i--) {
-    const s = paints[i];
-    while (s.pts.length && t - s.pts[0].t > PAINT_FADE) s.pts.shift();   // the oldest paint fades away first
-    if (!s.pts.length) { if (!s.active || t - s.lt > .5) paints.splice(i, 1); continue; }
-    if (s.pts.length < 2) continue;
-    for (let j = 0; j < s.pts.length - 1; j += 4) {           // short chunks, each fading with its own age
-      const seg = s.pts.slice(j, j + 5), age = (t - seg[0].t) / PAINT_FADE, a = clamp(1 - age, 0, 1) ** 1.5, hue = s.hue + j * 3, w = s.w * (.55 + .45 * a);
-      if (seg.length < 2) break;
-      for (const [m, al, l] of [[3.2, .1, 60], [1.6, .3, 70], [.7, .95, 90]]) {
-        ctx.strokeStyle = hsl(hue, 95, l, al * a); ctx.lineWidth = w * m; ctx.beginPath(); ctx.moveTo(seg[0].x, seg[0].y);
-        for (let q = 1; q < seg.length; q++) ctx.lineTo(seg[q].x, seg[q].y);
-        ctx.stroke();
-      }
-    }
-  }
-  ctx.globalCompositeOperation = 'source-over';
-}
 function endStroke(tr, t){ if (tr.stroke) { tr.stroke.active = false; tr.stroke.end = t; tr.stroke = null; } }
 function splat(x, y, r){
   const col = pick(FLAT.slice(0, 3).concat(['#ff7ad9', '#7dffb3']));
@@ -1602,8 +1526,6 @@ function drawPicto(id, x, y, s){
     case 'heart': head(0, -.2); ctx.moveTo(0, -.12); ctx.lineTo(0, .12); legs(0, .12);
       ctx.moveTo(-.12, -.06); ctx.bezierCurveTo(-.38, -.2, -.3, -.5, -.02, -.4); ctx.moveTo(.12, -.06); ctx.bezierCurveTo(.38, -.2, .3, -.5, .02, -.4);
       ctx.moveTo(-.02, -.4); ctx.lineTo(0, -.36); ctx.lineTo(.02, -.4); break;
-    case 'paint': head(-.2, -.36); ctx.moveTo(-.2, -.28); ctx.lineTo(-.2, .04); legs(-.2, .04); ctx.moveTo(-.2, -.2); ctx.lineTo(-.02, -.3); ctx.moveTo(-.2, -.2); ctx.lineTo(-.32, .0);
-      ctx.moveTo(.04, -.3); ctx.arc(0, -.3, .04, 0, TAU); ctx.moveTo(.06, -.34); ctx.bezierCurveTo(.2, -.5, .3, -.1, .46, -.3); break;
     case 'draw': head(-.2, -.36); ctx.moveTo(-.2, -.28); ctx.lineTo(-.2, .04); legs(-.2, .04); ctx.moveTo(-.2, -.2); ctx.lineTo(-.02, -.44); ctx.moveTo(-.2, -.2); ctx.lineTo(-.32, .0);
       ctx.moveTo(-.02, -.44); ctx.bezierCurveTo(.12, -.6, .2, -.2, .3, -.36); ctx.bezierCurveTo(.38, -.5, .45, -.3, .48, -.4); break;
     case 'splash': ctx.moveTo(.16, -.08); ctx.arc(0, -.08, .16, 0, TAU);
@@ -1632,7 +1554,7 @@ function drawHUD(t){
   if (!FULL && (tracks.filter(tr => t - tr.born > 2).length < 2 || want < 0)) want = 0;
   if (STATS.charge > .05 || STATS.aura > .05) want = 0;
   if (want !== hudPage) { hudPage = want; hudPageT = t; }
-  const group = GROUPS[hudPage], moves = group.ids.filter(id => id !== 'paint' || paintOn()).map(id => MOVES.find(m => m.id === id)), fadeIn = clamp((t - hudPageT) / .5, 0, 1);
+  const group = GROUPS[hudPage], moves = group.ids.map(id => MOVES.find(m => m.id === id)), fadeIn = clamp((t - hudPageT) / .5, 0, 1);
   const n = moves.length, hh = HUD_H(), cw = clamp(W * (FULL ? .09 : .13), 110, 260), x0 = W / 2 - cw * n / 2, ps = hh * .5, py = hh * .1 + ps * .5;
   const under = tracks.some(tr => tr.head && tr.head.y - tr.head.u * 2.6 < hh); // someone's name is right under the bar → step back
   hudDim += ((under ? .55 : 1) - hudDim) * .06;
@@ -1844,7 +1766,7 @@ function drawUI(t){
   if (FULL && (REC.best || REC.streak)) { ctx.globalAlpha = .45; ctx.textAlign = 'right';
     ctx.fillText(`TODAY  ·  FASTEST DASH ${REC.best || '–'}s  ·  MOST JUMPS ${REC.streak}`, W - f * 2, H - f * .9); ctx.textAlign = 'left'; }
   if (tracks.length && game.state === 'idle') {
-    const tips = paintOn() ? TIPS : TIPS.filter(x => !/FIST/.test(x)), tip = tips[Math.floor(t / 6) % tips.length], ph = (t / 6) % 1, a = easeOut(Math.min(1, Math.sin(ph * Math.PI) * 2.5));
+    const tip = TIPS[Math.floor(t / 6) % TIPS.length], ph = (t / 6) % 1, a = easeOut(Math.min(1, Math.sin(ph * Math.PI) * 2.5));
     const tf = f * 1.3; ctx.font = `400 ${tf}px "Segoe UI",system-ui,sans-serif`; ctx.letterSpacing = `${tf * .35}px`;
     const tw = ctx.measureText(tip).width, pw = tw + tf * 3.2, ph2 = tf * 2.6, px = W / 2 - pw / 2, py = H - f * 2.2 - ph2 + (1 - a) * tf * .6;
     ctx.globalAlpha = a * .55; ctx.fillStyle = 'rgba(10,8,28,.85)'; ctx.beginPath(); ctx.roundRect(px, py, pw, ph2, ph2 / 2); ctx.fill();
@@ -1863,7 +1785,7 @@ function drawUI(t){
 // =====================================================================================
 //  DETECTION + MAIN LOOP
 // =====================================================================================
-let handLm = null, landmarker = null, stream = null, demo = false, running = false, lastDetect = 0, lastVT = -1;
+let landmarker = null, stream = null, demo = false, running = false, lastDetect = 0, lastVT = -1;
 function detect(now, t){
   if (now - lastDetect < DETECT_MS) return; lastDetect = now;
   let poses;
@@ -1877,7 +1799,6 @@ function detect(now, t){
   // both shoulders clearly visible (half-bodies at the edge / behind someone don't count), then biggest first
   poses = poses.filter(lm => size(lm) >= NEAR && (lm[11].visibility ?? 1) > .5 && (lm[12].visibility ?? 1) > .5).sort((a, b) => size(b) - size(a)).slice(0, MAX_PEOPLE + 3);
   updateTracks(poses, t);
-  if (PAINT && !demo && handLm && tracks.length) handStep(t);
 }
 
 let last = performance.now(), fa = 0, fn = 0, DT = 1 / 60;
@@ -1886,7 +1807,7 @@ function frame(now){
   const dt = Math.min(.05, (now - last) / 1000); last = now; const k = dt * 60, t = now / 1000;
   fa += dt; fn++; if (fa > .5) { fps = fn / fa; fa = fn = 0; }
   DT = dt; STATS.energy *= .85; STATS.fs = 0; STATS.charge = 0; STATS.aura = 0;
-  if (running) detect(now, t);
+  if (running) { detect(now, t); qualityStep(t); }
   for (let i = tracks.length - 1; i >= 0; i--) if (t - tracks[i].seen > .9) {
     const tr = tracks[i]; for (const d of tr.body) if (Math.random() < .25) addSmoke(d.x, d.y, personHue(tr, t), tr.S, rnd(-3, 3), rnd(-3, 1));
     tracks.splice(i, 1);
@@ -1918,7 +1839,6 @@ function frame(now){
   drawLovePulses(t);
   drawSplats(t);
   drawStrokes(t);
-  drawPaint(t);
   takeShot(t);
   drawGallery(t);
   gameStep(t, k, dt);
@@ -1991,12 +1911,6 @@ async function loadModel(){
     minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5 });
   try { landmarker = await vision.PoseLandmarker.createFromOptions(files, opts('GPU')); }
   catch (e) { console.warn('GPU unavailable, using CPU', e); landmarker = await vision.PoseLandmarker.createFromOptions(files, opts('CPU')); }
-  if (PAINT) { // hand model for FIST PAINT — optional: if it fails, everything else still works
-    const hopts = d => ({ baseOptions: { modelAssetPath: './models/hand_landmarker.task', delegate: d }, runningMode: 'IMAGE', numHands: 2,
-      minHandDetectionConfidence: .4, minHandPresenceConfidence: .4 });
-    try { handLm = await vision.HandLandmarker.createFromOptions(files, hopts('GPU')); }
-    catch (e) { try { handLm = await vision.HandLandmarker.createFromOptions(files, hopts('CPU')); } catch (e2) { console.warn('fist paint off: hand model unavailable', e2); handLm = null; } }
-  }
 }
 let cams = [], camIdx = 0;
 async function startCamera(id){
@@ -2037,7 +1951,7 @@ async function recover(why){
   if (recovering) return; recovering = true; console.warn('Recovering:', why);
   recoveries = recoveries.filter(x => performance.now() - x < 600000); recoveries.push(performance.now());
   if (recoveries.length > 3) return reloadNow('too many recoveries: ' + why);
-  try { await startCamera(cams[camIdx]?.deviceId); try { landmarker?.close?.(); handLm?.close?.(); } catch {} landmarker = null; handLm = null; await loadModel(); detectErr = 0; camStill = 0; status(''); }
+  try { await startCamera(cams[camIdx]?.deviceId); try { landmarker?.close?.(); } catch {} landmarker = null; await loadModel(); detectErr = 0; camStill = 0; status(''); }
   catch (e) { console.error(e); reloadNow('recovery failed: ' + why); }
   finally { recovering = false; }
 }

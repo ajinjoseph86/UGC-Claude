@@ -33,7 +33,7 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
 - High-five a friend → "COLLAB MODE" light bridge
 - The whole scene slowly drifts through light palettes (dawn, aurora, sunset, ocean, dusk)
 
-**Simple mode (default, best for a crowd):** four solo super moves (top bar: "SUPER MOVES · SOLO"), plus team moves for 2+ people.
+**Simple mode (default, best for a crowd):** three solo super moves (top bar: "SUPER MOVES · SOLO"), plus team moves for 2+ people.
 - **Energy Blast:** hold both hands together in front of you (a glowing ball charges), then push and a beam fires.
   Works facing the screen **or turned fully side-on** (push forward from the hip like a power blast).
 - **Big Heart:** curve both arms up so your hands meet on or above your head, elbows out to the sides, and hold for about
@@ -41,12 +41,6 @@ An interactive cloud-and-light mirror for a TV, built to get secondary school st
   and crossed arms don't count. `node tools/heart-test.js` re-runs the detector tests (`?hearthold=0.4` makes it quicker).
 - **Bubble Jump:** every jump grows a bubble over your head with the count inside (1, 2, 3…). At 10 jumps in a row it
   bursts with confetti, "BUBBLE BURST!" and a cheer. Stop for 2 seconds and the count starts again.
-- **Fist Paint:** raise a hand, make a fist (pointing with one finger works too) and move it to paint glowing strokes
-  that slowly fade away after about 4 seconds. Open your hand to stop. A peace sign or a relaxed hand hanging down doesn't paint.
-  A second, small hand model looks at a zoomed-in square around each raised hand, so it still works when people stand far
-  from the camera; the stroke follows the body tracker, so it doesn't break when the hand moves fast and blurs.
-  On a PC too slow for the hand model, Fist Paint turns itself off (and disappears from the screen) so nothing stutters.
-  `?paint=0` turns it off, `?paintfade=6` makes the paint last longer.
 - **Legendary (rare):** about 1 in 15 new people get a golden **LEGENDARY** title instead (Creative Director, Art Director,
   Design Visionary or Design Legend), with a gold cloud, rising gold stars, a fanfare and the voice saying "Whoa! Legendary!".
   Only one legend can be on screen at a time. `?legend=10` makes it 1 in 10, `?legend=0` turns it off.
@@ -116,6 +110,9 @@ Runs fully offline on this computer. The camera, the AI body tracking (on the la
 - **Flashes and shakes**: soft and tinted (no hard white flashes), so they're comfortable to watch all day.
 
 ## Built for crowds
+- **Auto quality:** if the frame rate drops below about 42 fps, the mirror quietly uses fewer cloud puffs and sparkles and a
+  softer cloud layer (two steps). When it runs smoothly again for ~10 seconds it steps back up. On a 4K TV everything is drawn
+  at 1920 wide and scaled up, which is 4× less work with no visible difference on the soft clouds.
 Tested with a crowd simulator (6–10 people at once, people walking past, stopping to play, friends holding hands,
 tracking dropouts and "ghost" detections) for 9 minutes straight: no errors, steady speed, no memory growth.
 - **No flicker people:** someone has to be seen in 3 frames in a row before they get a cloud, so half-seen passers-by
@@ -163,7 +160,7 @@ F fullscreen · M sound on/off · V voice on/off · B jump music on/off · [ ] c
 - `target=10` points to win DESIGN DASH (default 15) · `gametime=60` race time limit
 - `switch=40` seconds per superpower · `people=4` max people · `puffs=170` cloud density
 - `near=0.1` crowd filter (higher = only people closer) · `burst=10` jumps to burst the bubble · `voice=0` no voice · `music=0` no jump music · `hold=3` seconds to hold hands
-- `paint=0` no fist paint · `paintfade=4` seconds the paint lasts
+- `res=1920` max drawing width (a 4K TV is drawn at 1920 and scaled up; `res=1280` for a slow PC)
 - `vol=0.8` volume · `sound=0` start muted
 - `title=...&sub=...` on-screen text
 
